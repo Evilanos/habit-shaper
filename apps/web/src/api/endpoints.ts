@@ -1,0 +1,67 @@
+import { request } from './client';
+import type {
+  AuthResponse,
+  Goal,
+  GoalInput,
+  GoalPatch,
+  GoalStatus,
+  Habit,
+  HabitInput,
+  HabitLog,
+  HabitPatch,
+  HabitStats,
+  Insights,
+  IsoDate,
+  PublicUser,
+} from './types';
+
+/**
+ * One function per endpoint. Every call that computes stats or progress sends
+ * the user's local `today`, because that is the only definition of a day that
+ * makes a streak mean what the user thinks it means.
+ */
+
+export const authApi = {
+  register: (body: { email: string; password: string; displayName?: string | null }) =>
+    request<AuthResponse>('POST', '/auth/register', { body }),
+  login: (body: { email: string; password: string }) =>
+    request<AuthResponse>('POST', '/auth/login', { body }),
+  me: () => request<PublicUser>('GET', '/auth/me'),
+  updateProfile: (body: { displayName: string | null }) => request<PublicUser>('PATCH', '/me', { body }),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<void>('PUT', '/me/password', { body }),
+  deleteAccount: (password: string) => request<void>('DELETE', '/me', { body: { password } }),
+};
+
+export const habitsApi = {
+  list: (date: IsoDate, includeArchived = false) =>
+    request<{ habits: Habit[] }>('GET', '/habits', { query: { date, includeArchived } }).then((r) => r.habits),
+  get: (id: number, date: IsoDate) => request<Habit>('GET', `/habits/${id}`, { query: { date } }),
+  create: (body: HabitInput, date: IsoDate) => request<Habit>('POST', '/habits', { body, query: { date } }),
+  update: (id: number, body: HabitPatch, date: IsoDate) =>
+    request<Habit>('PATCH', `/habits/${id}`, { body, query: { date } }),
+  remove: (id: number) => request<void>('DELETE', `/habits/${id}`),
+
+  logs: (id: number, from: IsoDate, to: IsoDate) =>
+    request<{ logs: HabitLog[] }>('GET', `/habits/${id}/logs`, { query: { from, to } }).then((r) => r.logs),
+  mark: (id: number, day: IsoDate, today: IsoDate, note?: string | null) =>
+    request<{ log: HabitLog; stats: HabitStats }>('PUT', `/habits/${id}/logs/${day}`, {
+      body: note ? { note } : undefined,
+      query: { date: today },
+    }),
+  unmark: (id: number, day: IsoDate, today: IsoDate) =>
+    request<{ stats: HabitStats }>('DELETE', `/habits/${id}/logs/${day}`, { query: { date: today } }),
+};
+
+export const goalsApi = {
+  list: (date: IsoDate, status?: GoalStatus) =>
+    request<{ goals: Goal[] }>('GET', '/goals', { query: { date, status } }).then((r) => r.goals),
+  create: (body: GoalInput, date: IsoDate) => request<Goal>('POST', '/goals', { body, query: { date } }),
+  update: (id: number, body: GoalPatch, date: IsoDate) =>
+    request<Goal>('PATCH', `/goals/${id}`, { body, query: { date } }),
+  remove: (id: number) => request<void>('DELETE', `/goals/${id}`),
+};
+
+export const insightsApi = {
+  get: (date: IsoDate, days: number) => request<Insights>('GET', '/insights', { query: { date, days } }),
+};

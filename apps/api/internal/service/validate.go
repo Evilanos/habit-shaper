@@ -1,0 +1,107 @@
+package service
+
+import (
+	"net/mail"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/habitshaper/api/internal/domain"
+)
+
+// fieldErrors collects per-field problems and turns them into one validation
+// error, so a form shows every mistake at once rather than one per submit.
+type fieldErrors map[string]string
+
+func (f fieldErrors) add(field, msg string) {
+	if _, exists := f[field]; !exists {
+		f[field] = msg
+	}
+}
+
+func (f fieldErrors) err() error {
+	if len(f) == 0 {
+		return nil
+	}
+	return domain.NewValidation(f)
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+const (
+	maxEmail        = 255
+	minPassword     = 8
+	maxPassword     = 72 // bcrypt ignores everything past 72 bytes
+	maxDisplayName  = 100
+	maxHabitName    = 120
+	maxDescription  = 500
+	maxIcon         = 16
+	maxNote         = 300
+	maxGoalTitle    = 160
+	maxTargetDays   = 3650
+	maxBackfillDays = 365
+)
+
+func normalizeEmail(raw string, errs fieldErrors) string {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case email == "":
+		errs.add("email", "Email is required")
+	case len(email) > maxEmail:
+		errs.add("email", "Email is too long")
+	default:
+		if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
+			errs.add("email", "Enter a valid email address")
+		}
+	}
+	return email
+}
+
+func checkPassword(field, pw string, errs fieldErrors) {
+	switch {
+	case utf8.RuneCountInString(pw) < minPassword:
+		errs.add(field, "Use at least 8 characters")
+	case len(pw) > maxPassword:
+		errs.add(field, "Use at most 72 bytes")
+	}
+}
+
+// requiredText trims s and checks it is non-empty and within max runes.
+func requiredText(field, s string, max int, errs fieldErrors) string {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		errs.add(field, "This field is required")
+	case utf8.RuneCountInString(s) > max:
+		errs.add(field, "Keep this under "+strconv.Itoa(max)+" characters")
+	}
+	return s
+}
+
+// optionalText trims s and turns blank into nil, so "" and null mean the same.
+func optionalText(field string, s *string, max int, errs fieldErrors) *string {
+	if s == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*s)
+	if v == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(v) > max {
+		errs.add(field, "Keep this under "+strconv.Itoa(max)+" characters")
+	}
+	return &v
+}
+
+func optionalColor(s *string, errs fieldErrors) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	if !hexColor.MatchString(*s) {
+		errs.add("color", "Use a hex color such as #2f7d5d")
+		return nil
+	}
+	v := strings.ToLower(*s)
+	return &v
+}

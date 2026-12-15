@@ -1,0 +1,357 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/habitshaper/api/internal/platform/security"
+	"github.com/habitshaper/api/internal/repository/memory"
+	"github.com/habitshaper/api/internal/service"
+	"github.com/habitshaper/api/internal/transport/httpapi"
+)
+
+// The whole HTTP stack against the in-memory store: real routing, middleware,
+// JWT and services. Only the database is swapped out.
+
+const today = "2026-06-10"
+
+type harness struct {
+	t     *testing.T
+	srv   *httptest.Server
+	store *memory.Store
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	store := memory.New()
+	clock := service.Clock(func() time.Time { return time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC) })
+	hasher := security.BcryptHasher{Cost: 4}
+	tokens := security.NewJWT("test-secret-at-least-16", time.Hour)
+	habits := service.NewHabitService(store.Habits(), store.Logs(), clock)
+
+	api := httpapi.New(httpapi.Options{
+		Services: httpapi.Services{
+			Auth:     service.NewAuthService(store.Users(), hasher, tokens),
+			Habits:   habits,
+			Logs:     service.NewLogService(habits, store.Logs(), clock),
+			Goals:    service.NewGoalService(store.Goals(), habits, store.Logs(), clock),
+			Insights: service.NewInsightService(store.Habits(), store.Logs(), clock),
+		},
+		Tokens:        tokens,
+		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AuthRateLimit: 1000,
+	})
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+	return &harness{t: t, srv: srv, store: store}
+}
+
+type resp struct {
+	status int
+	body   map[string]any
+}
+
+func (r resp) errorCode() string {
+	e, _ := r.body["error"].(map[string]any)
+	code, _ := e["code"].(string)
+	return code
+}
+
+func (r resp) field(name string) string {
+	e, _ := r.body["error"].(map[string]any)
+	f, _ := e["fields"].(map[string]any)
+	v, _ := f[name].(string)
+	return v
+}
+
+func (h *harness) do(method, path, token string, body any) resp {
+	h.t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rdr = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, h.srv.URL+path, rdr)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out := resp{status: res.StatusCode, body: map[string]any{}}
+	raw, _ := io.ReadAll(res.Body)
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out.body)
+	}
+	return out
+}
+
+func (h *harness) register(email string) string {
+	h.t.Helper()
+	r := h.do("POST", "/api/auth/register", "", map[string]any{"email": email, "password": "password123"})
+	if r.status != 201 {
+		h.t.Fatalf("register %s: %d %v", email, r.status, r.body)
+	}
+	return r.body["token"].(string)
+}
+
+func (h *harness) createHabit(token, name, kind string) int64 {
+	h.t.Helper()
+	r := h.do("POST", "/api/habits?date="+today, token, map[string]any{"name": name, "type": kind})
+	if r.status != 201 {
+		h.t.Fatalf("create habit: %d %v", r.status, r.body)
+	}
+	return int64(r.body["id"].(float64))
+}
+
+func id(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestAuthFlow(t *testing.T) {
+	h := newHarness(t)
+
+	token := h.register("Ana@Example.com")
+	if r := h.do("GET", "/api/auth/me", token, nil); r.status != 200 || r.body["email"] != "ana@example.com" {
+		t.Fatalf("me: %d %v", r.status, r.body)
+	}
+
+	dup := h.do("POST", "/api/auth/register", "", map[string]any{"email": "ana@example.com", "password": "password123"})
+	if dup.status != 409 || dup.field("email") == "" {
+		t.Fatalf("duplicate email: %d %v", dup.status, dup.body)
+	}
+
+	wrongPw := h.do("POST", "/api/auth/login", "", map[string]any{"email": "ana@example.com", "password": "nope-nope"})
+	noUser := h.do("POST", "/api/auth/login", "", map[string]any{"email": "nobody@example.com", "password": "nope-nope"})
+	if wrongPw.status != 401 || noUser.status != 401 {
+		t.Fatalf("bad credentials: %d / %d", wrongPw.status, noUser.status)
+	}
+	if wrongPw.body["error"].(map[string]any)["message"] != noUser.body["error"].(map[string]any)["message"] {
+		t.Fatalf("login responses reveal whether an email is registered")
+	}
+
+	weak := h.do("POST", "/api/auth/register", "", map[string]any{"email": "not-an-email", "password": "short"})
+	if weak.status != 400 || weak.field("email") == "" || weak.field("password") == "" {
+		t.Fatalf("validation should report every field: %v", weak.body)
+	}
+
+	if r := h.do("GET", "/api/habits", "", nil); r.status != 401 {
+		t.Fatalf("unauthenticated request: %d", r.status)
+	}
+	if r := h.do("GET", "/api/habits", "garbage", nil); r.status != 401 {
+		t.Fatalf("garbage token: %d", r.status)
+	}
+}
+
+func TestMarkingIsIdempotentAndScored(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	habit := h.createHabit(token, "Meditate", "build")
+
+	for i := 0; i < 2; i++ {
+		r := h.do("PUT", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
+		if r.status != 200 {
+			t.Fatalf("mark: %d %v", r.status, r.body)
+		}
+		stats := r.body["stats"].(map[string]any)
+		if stats["currentStreak"].(float64) != 1 || stats["weeklyWindowDays"].(float64) != 1 {
+			t.Fatalf("stats after mark: %v", stats)
+		}
+	}
+	if h.store.Count() != 1 {
+		t.Fatalf("double tap created %d rows", h.store.Count())
+	}
+
+	list := h.do("GET", "/api/habits?date="+today, token, nil)
+	habits := list.body["habits"].([]any)
+	if len(habits) != 1 || habits[0].(map[string]any)["todayLog"] == nil {
+		t.Fatalf("list: %v", list.body)
+	}
+
+	for i := 0; i < 2; i++ {
+		r := h.do("DELETE", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
+		if r.status != 200 || r.body["stats"].(map[string]any)["currentStreak"].(float64) != 0 {
+			t.Fatalf("unmark #%d: %d %v", i, r.status, r.body)
+		}
+	}
+
+	future := h.do("PUT", "/api/habits/"+id(habit)+"/logs/2026-06-11?date="+today, token, nil)
+	if future.status != 400 || future.field("date") == "" {
+		t.Fatalf("future day accepted: %d %v", future.status, future.body)
+	}
+	before := h.do("PUT", "/api/habits/"+id(habit)+"/logs/2026-06-01?date="+today, token, nil)
+	if before.status != 400 {
+		t.Fatalf("day before creation accepted: %d", before.status)
+	}
+	farFuture := h.do("GET", "/api/habits?date=2026-06-20", token, nil)
+	if farFuture.status != 400 {
+		t.Fatalf("a client 'today' ten days ahead of the server was accepted")
+	}
+}
+
+func TestTypeIsImmutable(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	habit := h.createHabit(token, "Smoking", "break")
+
+	r := h.do("PATCH", "/api/habits/"+id(habit)+"?date="+today, token, map[string]any{"type": "build"})
+	if r.status != 400 || r.field("type") == "" {
+		t.Fatalf("type change: %d %v", r.status, r.body)
+	}
+	r = h.do("PATCH", "/api/habits/"+id(habit)+"?date="+today, token, map[string]any{"description": nil, "archived": true})
+	if r.status != 200 || r.body["archivedAt"] == nil {
+		t.Fatalf("archive: %d %v", r.status, r.body)
+	}
+	if r := h.do("PUT", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil); r.status != 409 {
+		t.Fatalf("logging an archived habit: %d", r.status)
+	}
+}
+
+func TestOwnershipIsNotFoundNotForbidden(t *testing.T) {
+	h := newHarness(t)
+	alice := h.register("alice@example.com")
+	bob := h.register("bob@example.com")
+	habit := h.createHabit(alice, "Read", "build")
+	path := "/api/habits/" + id(habit)
+
+	checks := []struct{ method, path string }{
+		{"GET", path + "?date=" + today},
+		{"PATCH", path + "?date=" + today},
+		{"DELETE", path},
+		{"GET", path + "/logs"},
+		{"PUT", path + "/logs/" + today + "?date=" + today},
+		{"DELETE", path + "/logs/" + today + "?date=" + today},
+	}
+	for _, c := range checks {
+		var body any
+		if c.method == "PATCH" {
+			body = map[string]any{"name": "Hijacked"}
+		}
+		if r := h.do(c.method, c.path, bob, body); r.status != 404 {
+			t.Errorf("%s %s as another user: %d", c.method, c.path, r.status)
+		}
+	}
+
+	goal := h.do("POST", "/api/goals?date="+today, bob, map[string]any{"habitId": habit, "title": "Steal"})
+	if goal.status != 404 || goal.field("habitId") == "" {
+		t.Fatalf("goal on someone else's habit: %d %v", goal.status, goal.body)
+	}
+	if r := h.do("GET", "/api/habits?date="+today, bob, nil); len(r.body["habits"].([]any)) != 0 {
+		t.Fatalf("bob can see alice's habits")
+	}
+}
+
+func TestGoalAutoAchievesAndStaysAchieved(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	habit := h.createHabit(token, "Run", "build")
+
+	g := h.do("POST", "/api/goals?date="+today, token, map[string]any{"habitId": habit, "title": "One day", "targetDays": 1})
+	if g.status != 201 || g.body["status"] != "active" || g.body["progressRate"].(float64) != 0 {
+		t.Fatalf("create goal: %d %v", g.status, g.body)
+	}
+
+	h.do("PUT", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
+	list := h.do("GET", "/api/goals?date="+today, token, nil)
+	got := list.body["goals"].([]any)[0].(map[string]any)
+	if got["status"] != "achieved" || got["progressDays"].(float64) != 1 {
+		t.Fatalf("goal after reaching target: %v", got)
+	}
+
+	h.do("DELETE", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
+	active := h.do("GET", "/api/goals?status=active&date="+today, token, nil)
+	if n := len(active.body["goals"].([]any)); n != 0 {
+		t.Fatalf("an achieved goal was retracted by un-marking a day")
+	}
+
+	bad := h.do("POST", "/api/goals?date="+today, token, map[string]any{"habitId": habit, "title": "", "targetDays": 0, "targetDate": "2026-01-01"})
+	if bad.status != 400 || bad.field("title") == "" || bad.field("targetDays") == "" || bad.field("targetDate") == "" {
+		t.Fatalf("goal validation: %v", bad.body)
+	}
+}
+
+func TestInsights(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	build := h.createHabit(token, "Run", "build")
+	h.createHabit(token, "Smoking", "break")
+	h.do("PUT", "/api/habits/"+id(build)+"/logs/"+today+"?date="+today, token, nil)
+
+	r := h.do("GET", "/api/insights?days=7&date="+today, token, nil)
+	if r.status != 200 {
+		t.Fatalf("insights: %d %v", r.status, r.body)
+	}
+	days := r.body["days"].([]any)
+	if len(days) != 7 {
+		t.Fatalf("expected 7 days, got %d", len(days))
+	}
+	last := days[6].(map[string]any)
+	// Both habits were created today; both went well (run done, no smoking).
+	if last["tracked"].(float64) != 2 || last["done"].(float64) != 2 || r.body["perfectDays"].(float64) != 1 {
+		t.Fatalf("today's insight: %v / %v", last, r.body)
+	}
+	if first := days[0].(map[string]any); first["tracked"].(float64) != 0 {
+		t.Fatalf("habits counted before they existed: %v", first)
+	}
+	if r := h.do("GET", "/api/insights?days=500&date="+today, token, nil); r.status != 400 {
+		t.Fatalf("days=500 accepted")
+	}
+}
+
+func TestAccountLifecycle(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	h.createHabit(token, "Run", "build")
+
+	if r := h.do("PATCH", "/api/me", token, map[string]any{"displayName": "  Ana  "}); r.status != 200 || r.body["displayName"] != "Ana" {
+		t.Fatalf("profile: %v", r.body)
+	}
+	if r := h.do("PUT", "/api/me/password", token, map[string]any{"currentPassword": "wrong", "newPassword": "newpassword1"}); r.status != 400 || r.field("currentPassword") == "" {
+		t.Fatalf("change password with wrong current: %d", r.status)
+	}
+	if r := h.do("PUT", "/api/me/password", token, map[string]any{"currentPassword": "password123", "newPassword": "newpassword1"}); r.status != 204 {
+		t.Fatalf("change password: %d %v", r.status, r.body)
+	}
+	if r := h.do("POST", "/api/auth/login", "", map[string]any{"email": "a@example.com", "password": "newpassword1"}); r.status != 200 {
+		t.Fatalf("login with new password: %d", r.status)
+	}
+	if r := h.do("DELETE", "/api/me", token, map[string]any{"password": "newpassword1"}); r.status != 204 {
+		t.Fatalf("delete account: %d %v", r.status, r.body)
+	}
+	if r := h.do("GET", "/api/auth/me", token, nil); r.status != 401 {
+		t.Fatalf("token of a deleted account still works: %d", r.status)
+	}
+}
+
+func TestLoginIsRateLimited(t *testing.T) {
+	store := memory.New()
+	tokens := security.NewJWT("test-secret-at-least-16", time.Hour)
+	api := httpapi.New(httpapi.Options{
+		Services: httpapi.Services{Auth: service.NewAuthService(store.Users(), security.BcryptHasher{Cost: 4}, tokens)},
+		Tokens:   tokens, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AuthRateLimit: 3,
+	})
+	srv := httptest.NewServer(api.Handler())
+	defer srv.Close()
+
+	var last int
+	for i := 0; i < 4; i++ {
+		res, err := http.Post(srv.URL+"/api/auth/login", "application/json",
+			bytes.NewBufferString(`{"email":"x@example.com","password":"whatever1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		last = res.StatusCode
+	}
+	if last != 429 {
+		t.Fatalf("4th attempt in a minute: %d, want 429", last)
+	}
+}

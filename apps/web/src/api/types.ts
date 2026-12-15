@@ -1,0 +1,131 @@
+/**
+ * The HTTP contract with apps/api. Mirrors internal/transport/httpapi/dto.go
+ * and docs/04-api-contract.md — change all three together.
+ */
+
+export type HabitType = 'build' | 'break';
+export type LogStatus = 'completed' | 'relapsed';
+export type GoalStatus = 'active' | 'achieved' | 'abandoned';
+
+/** A calendar day, `YYYY-MM-DD`, always in the user's local timezone. */
+export type IsoDate = string;
+
+export interface PublicUser {
+  id: number;
+  email: string;
+  displayName: string | null;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  expiresAt: string;
+  user: PublicUser;
+}
+
+export interface HabitStats {
+  /** Consecutive completed days (build) or clean days since the last relapse (break). */
+  currentStreak: number;
+  longestStreak: number;
+  /** Completed (build) or clean (break) days in the trailing window. */
+  weeklyCompletedDays: number;
+  weeklyMissedDays: number;
+  weeklyCompletionRate: number;
+  /** 7 once the habit is a week old, its lifetime before that. Render this, never a literal 7. */
+  weeklyWindowDays: number;
+  lastRelapseDate: IsoDate | null;
+}
+
+export interface HabitLog {
+  id: number;
+  habitId: number;
+  date: IsoDate;
+  status: LogStatus;
+  note: string | null;
+}
+
+export interface Habit {
+  id: number;
+  name: string;
+  type: HabitType;
+  description: string | null;
+  color: string | null;
+  icon: string | null;
+  createdOn: IsoDate;
+  archivedAt: string | null;
+  createdAt: string;
+  todayLog: HabitLog | null;
+  stats: HabitStats;
+}
+
+export interface Goal {
+  id: number;
+  habitId: number;
+  habitName: string;
+  habitType: HabitType;
+  title: string;
+  description: string | null;
+  targetDays: number | null;
+  targetDate: IsoDate | null;
+  status: GoalStatus;
+  progressDays: number;
+  progressRate: number | null;
+  createdAt: string;
+}
+
+export interface InsightDay {
+  date: IsoDate;
+  tracked: number;
+  done: number;
+  rate: number;
+}
+
+export interface HabitInsight {
+  habitId: number;
+  name: string;
+  type: HabitType;
+  color: string | null;
+  icon: string | null;
+  trackedDays: number;
+  doneDays: number;
+  rate: number;
+  currentStreak: number;
+  longestStreak: number;
+}
+
+export interface Insights {
+  from: IsoDate;
+  to: IsoDate;
+  overallRate: number;
+  perfectDays: number;
+  totalDone: number;
+  activeHabits: number;
+  bestStreak: number;
+  bestStreakFor: string | null;
+  days: InsightDay[];
+  habits: HabitInsight[];
+}
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; fields?: Record<string, string> };
+}
+
+export interface HabitInput {
+  name: string;
+  type: HabitType;
+  description: string | null;
+  color: string | null;
+  icon: string | null;
+}
+
+export type HabitPatch = Partial<Omit<HabitInput, 'type'>> & { archived?: boolean };
+
+export interface GoalInput {
+  habitId: number;
+  title: string;
+  description: string | null;
+  targetDays: number | null;
+  targetDate: IsoDate | null;
+}
+
+export type GoalPatch = Partial<Omit<GoalInput, 'habitId'>> & { status?: GoalStatus };

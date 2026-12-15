@@ -1,0 +1,150 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/habitshaper/api/internal/domain"
+	"github.com/habitshaper/api/internal/service"
+)
+
+type HabitRepo struct{ db *pgxpool.Pool }
+
+func NewHabitRepo(db *pgxpool.Pool) *HabitRepo { return &HabitRepo{db: db} }
+
+const habitColumns = `id, user_id, name, type, description, color, icon, created_on, archived_at, created_at`
+
+func scanHabit(row rowScanner) (domain.Habit, error) {
+	var (
+		h         domain.Habit
+		createdOn time.Time
+	)
+	err := row.Scan(&h.ID, &h.UserID, &h.Name, &h.Type, &h.Description, &h.Color, &h.Icon,
+		&createdOn, &h.ArchivedAt, &h.CreatedAt)
+	h.CreatedOn = domain.DateOf(createdOn)
+	return h, translate(err)
+}
+
+func (r *HabitRepo) List(ctx context.Context, userID int64, includeArchived bool) ([]domain.Habit, error) {
+	sql := `SELECT ` + habitColumns + ` FROM habits WHERE user_id = $1`
+	if !includeArchived {
+		sql += ` AND archived_at IS NULL`
+	}
+	sql += ` ORDER BY archived_at NULLS FIRST, created_at, id`
+
+	rows, err := r.db.Query(ctx, sql, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []domain.Habit
+	for rows.Next() {
+		h, err := scanHabit(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (r *HabitRepo) Get(ctx context.Context, userID, habitID int64) (domain.Habit, error) {
+	return scanHabit(r.db.QueryRow(ctx,
+		`SELECT `+habitColumns+` FROM habits WHERE id = $1 AND user_id = $2`, habitID, userID))
+}
+
+func (r *HabitRepo) Create(ctx context.Context, h domain.Habit) (domain.Habit, error) {
+	return scanHabit(r.db.QueryRow(ctx,
+		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+habitColumns,
+		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time()))
+}
+
+func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service.HabitPatch) (domain.Habit, error) {
+	b := &updateBuilder{}
+	if p.Name.Set {
+		b.set("name", p.Name.Value)
+	}
+	if p.Description.Set {
+		b.set("description", p.Description.Value)
+	}
+	if p.Color.Set {
+		b.set("color", p.Color.Value)
+	}
+	if p.Icon.Set {
+		b.set("icon", p.Icon.Value)
+	}
+	if p.Archived.Set {
+		if p.Archived.Value {
+			// Keep the original archive time when archiving twice.
+			b.raw("archived_at = COALESCE(archived_at, now())")
+		} else {
+			b.raw("archived_at = NULL")
+		}
+	}
+	if b.empty() {
+		return r.Get(ctx, userID, habitID)
+	}
+	b.raw("updated_at = now()")
+	sql, args := b.build("habits", map[string]any{"id": habitID, "user_id": userID}, []string{"id", "user_id"})
+	return scanHabit(r.db.QueryRow(ctx, sql+` RETURNING `+habitColumns, args...))
+}
+
+func (r *HabitRepo) Delete(ctx context.Context, userID, habitID int64) error {
+	return execOne(ctx, r.db, `DELETE FROM habits WHERE id = $1 AND user_id = $2`, habitID, userID)
+}
+
+// LogRepo stores habit_logs.
+type LogRepo struct{ db *pgxpool.Pool }
+
+func NewLogRepo(db *pgxpool.Pool) *LogRepo { return &LogRepo{db: db} }
+
+const logColumns = `id, habit_id, log_date, status, note`
+
+func scanLog(row rowScanner) (domain.HabitLog, error) {
+	var (
+		l    domain.HabitLog
+		date time.Time
+	)
+	err := row.Scan(&l.ID, &l.HabitID, &date, &l.Status, &l.Note)
+	l.Date = domain.DateOf(date)
+	return l, translate(err)
+}
+
+func (r *LogRepo) ListForHabits(ctx context.Context, userID int64, habitIDs []int64, rg service.LogRange) ([]domain.HabitLog, error) {
+	if len(habitIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.db.Query(ctx,
+		`SELECT `+logColumns+` FROM habit_logs
+		 WHERE user_id = $1 AND habit_id = ANY($2)
+		   AND ($3::date IS NULL OR log_date >= $3)
+		   AND ($4::date IS NULL OR log_date <= $4)
+		 ORDER BY habit_id, log_date`,
+		userID, habitIDs, dateArg(rg.From), dateArg(rg.To))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.HabitLog, error) { return scanLog(row) })
+}
+
+// Upsert relies on UNIQUE (habit_id, log_date): marking a marked day again
+// only refreshes the note, it never creates a second row.
+func (r *LogRepo) Upsert(ctx context.Context, userID int64, l domain.HabitLog) (domain.HabitLog, error) {
+	return scanLog(r.db.QueryRow(ctx,
+		`INSERT INTO habit_logs (habit_id, user_id, log_date, status, note)
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (habit_id, log_date) DO UPDATE SET status = EXCLUDED.status, note = EXCLUDED.note
+		 RETURNING `+logColumns,
+		l.HabitID, userID, l.Date.Time(), l.Status, l.Note))
+}
+
+func (r *LogRepo) Delete(ctx context.Context, userID, habitID int64, date domain.Date) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM habit_logs WHERE habit_id = $1 AND user_id = $2 AND log_date = $3`,
+		habitID, userID, date.Time())
+	return err
+}
