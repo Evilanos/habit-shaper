@@ -57,6 +57,27 @@ are disabled until the connection comes back, and an offline strip says so.
 When a new version is deployed, the app asks before it reloads. It never
 reloads while someone is in the middle of a form.
 
+## Languages
+
+The app is available in **Bahasa Indonesia** and **English**. It follows the
+device language on first run, and the choice can be changed under
+Profile → Language, where it is remembered per device.
+
+- **UI text** lives in `apps/web/src/i18n/en.ts` and `id.ts`. `id.ts` is typed
+  against `en.ts`, so a missing key is a compile error. `tests/i18n.test.ts`
+  also checks three things: every key exists in both catalogs, placeholders
+  match, and no Indonesian string is an untranslated English copy.
+- **Dates** ("Rab, 16 Des") are formatted with `Intl` in the active language.
+- **API error messages** are translated by the server from `Accept-Language`,
+  which the client always sends (`internal/transport/httpapi/i18n.go`).
+  Services keep writing English, and that English doubles as the message key.
+  Error **codes** stay English, because clients branch on them.
+  `i18n_test.go` scans the service and transport sources and fails when a new
+  message has no Indonesian entry.
+
+To add a language: copy `id.ts`, add the locale to `LOCALES` in
+`src/i18n/index.ts`, and add a catalog to `i18n.go`.
+
 ## Development without Docker
 
 ```bash

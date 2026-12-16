@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 import type { Goal, GoalInput, Habit } from '@/api/types';
+import { useI18n } from 'vue-i18n';
 import FormField from './FormField.vue';
 
 const props = defineProps<{ goal?: Goal; habits: Habit[]; busy: boolean; errors: Record<string, string> }>();
 const emit = defineEmits<{ submit: [input: GoalInput]; cancel: [] }>();
+const { t } = useI18n();
 
 const form = reactive({
   habitId: props.goal?.habitId ?? props.habits[0]?.id ?? 0,
@@ -30,41 +32,41 @@ function onSubmit() {
 
 <template>
   <form class="stack" novalidate @submit.prevent="onSubmit">
-    <FormField v-if="!goal" id="goal-habit" label="Habit" :error="errors.habitId"
-      hint="A goal measures this habit's live streak." v-slot="{ describedby, invalid }">
+    <FormField v-if="!goal" id="goal-habit" :label="t('goalForm.habit')" :error="errors.habitId"
+      :hint="t('goalForm.habitHint')" v-slot="{ describedby, invalid }">
       <select id="goal-habit" v-model="form.habitId" class="select" :aria-invalid="invalid" :aria-describedby="describedby">
         <option v-for="h in habits" :key="h.id" :value="h.id">
-          {{ h.icon ? `${h.icon} ` : '' }}{{ h.name }} ({{ h.type === 'build' ? 'build' : 'break' }})
+          {{ h.icon ? `${h.icon} ` : '' }}{{ h.name }} ({{ h.type === 'build' ? t('common.build') : t('common.break') }})
         </option>
       </select>
     </FormField>
 
-    <FormField id="goal-title" label="Goal" :error="errors.title" v-slot="{ describedby, invalid }">
-      <input id="goal-title" v-model="form.title" class="input" maxlength="160" placeholder="e.g. Meditate 30 days straight"
+    <FormField id="goal-title" :label="t('goalForm.goal')" :error="errors.title" v-slot="{ describedby, invalid }">
+      <input id="goal-title" v-model="form.title" class="input" maxlength="160" :placeholder="t('goalForm.goalPlaceholder')"
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
-    <FormField id="goal-days" label="Streak target (days)" :error="errors.targetDays" v-slot="{ describedby, invalid }">
+    <FormField id="goal-days" :label="t('goalForm.target')" :error="errors.targetDays" v-slot="{ describedby, invalid }">
       <input id="goal-days" v-model="form.targetDays" class="input" type="number" inputmode="numeric" min="1" max="3650"
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
-    <div class="presets" role="group" aria-label="Common targets">
-      <button v-for="p in PRESETS" :key="p" type="button" class="chip" @click="form.targetDays = String(p)">{{ p }} days</button>
+    <div class="presets" role="group" :aria-label="t('goalForm.presets')">
+      <button v-for="p in PRESETS" :key="p" type="button" class="chip" @click="form.targetDays = String(p)">{{ t('common.days', { n: p }, p) }}</button>
     </div>
 
-    <FormField id="goal-date" label="Deadline (optional)" :error="errors.targetDate" v-slot="{ describedby, invalid }">
+    <FormField id="goal-date" :label="t('goalForm.deadline')" :error="errors.targetDate" v-slot="{ describedby, invalid }">
       <input id="goal-date" v-model="form.targetDate" class="input" type="date" :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
-    <FormField id="goal-desc" label="Notes (optional)" :error="errors.description" v-slot="{ describedby, invalid }">
+    <FormField id="goal-desc" :label="t('goalForm.notes')" :error="errors.description" v-slot="{ describedby, invalid }">
       <textarea id="goal-desc" v-model="form.description" class="textarea" maxlength="500" :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
     <div class="row">
-      <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="btn" @click="emit('cancel')">{{ t('common.cancel') }}</button>
       <span class="spacer" />
       <button type="submit" class="btn btn--primary" :disabled="busy || !form.title.trim() || (!goal && !form.habitId)">
-        {{ goal ? 'Save goal' : 'Add goal' }}
+        {{ goal ? t('goalForm.save') : t('goalForm.add') }}
       </button>
     </div>
   </form>

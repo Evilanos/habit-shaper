@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { messageOf } from '@/api/client';
 import type { Goal, GoalInput } from '@/api/types';
 import AppIcon from '@/components/AppIcon.vue';
@@ -21,6 +22,7 @@ const today = useToday();
 const online = useOnline();
 const toast = useToast();
 const form = useForm();
+const { t } = useI18n();
 
 const tab = ref<Tab>('active');
 const sheet = ref<{ mode: 'create' } | { mode: 'edit'; goal: Goal } | null>(null);
@@ -33,9 +35,9 @@ onMounted(() => {
 
 const shown = computed(() => goals.byStatus[tab.value]);
 const tabs = computed(() => [
-  { id: 'active' as const, label: 'Active', count: goals.byStatus.active.length },
-  { id: 'achieved' as const, label: 'Achieved', count: goals.byStatus.achieved.length },
-  { id: 'abandoned' as const, label: 'Set aside', count: goals.byStatus.abandoned.length },
+  { id: 'active' as const, label: t('goals.active'), count: goals.byStatus.active.length },
+  { id: 'achieved' as const, label: t('goals.achieved'), count: goals.byStatus.achieved.length },
+  { id: 'abandoned' as const, label: t('goals.abandoned'), count: goals.byStatus.abandoned.length },
 ]);
 
 async function submit(input: GoalInput) {
@@ -53,7 +55,7 @@ async function submit(input: GoalInput) {
   );
   if (result) {
     sheet.value = null;
-    toast.show(current.mode === 'create' ? 'Goal added' : 'Goal saved', 'success');
+    toast.show(current.mode === 'create' ? t('goals.added') : t('goals.saved'), 'success');
     if (result.status === 'achieved') tab.value = 'achieved';
   }
 }
@@ -72,7 +74,7 @@ async function confirmDelete() {
   if (!goal) return;
   try {
     await goals.remove(goal.id);
-    toast.show('Goal deleted');
+    toast.show(t('goals.deleted'));
   } catch (e) {
     toast.show(messageOf(e), 'error');
   }
@@ -83,17 +85,17 @@ async function confirmDelete() {
   <section class="goals">
     <header class="row">
       <div>
-        <h1>Goals</h1>
-        <p class="muted small">Targets measured by your live streaks.</p>
+        <h1>{{ t('goals.title') }}</h1>
+        <p class="muted small">{{ t('goals.subtitle') }}</p>
       </div>
       <span class="spacer" />
-      <button type="button" class="btn btn--primary btn--icon" aria-label="New goal"
+      <button type="button" class="btn btn--primary btn--icon" :aria-label="t('goals.newGoal')"
         :disabled="!online || !habits.active.length" @click="sheet = { mode: 'create' }">
         <AppIcon name="plus" />
       </button>
     </header>
 
-    <div class="segmented" role="group" aria-label="Filter goals">
+    <div class="segmented" role="group" :aria-label="t('goals.filter')">
       <button v-for="t in tabs" :key="t.id" type="button" :aria-pressed="tab === t.id" @click="tab = t.id">
         {{ t.label }}<span v-if="t.count"> · {{ t.count }}</span>
       </button>
@@ -105,14 +107,14 @@ async function confirmDelete() {
     <div v-else-if="!shown.length" class="empty card">
       <span aria-hidden="true" class="empty__art">{{ tab === 'achieved' ? '🏆' : '🎯' }}</span>
       <template v-if="tab === 'active'">
-        <h2>No active goals</h2>
-        <p v-if="habits.active.length" class="muted">Pick a habit and a streak to aim for — 21 days is a good first target.</p>
-        <p v-else class="muted">Add a habit on the Today tab first; goals are built on habits.</p>
+        <h2>{{ t('goals.noActive') }}</h2>
+        <p v-if="habits.active.length" class="muted">{{ t('goals.noActiveBody') }}</p>
+        <p v-else class="muted">{{ t('goals.needHabit') }}</p>
         <button v-if="habits.active.length" type="button" class="btn btn--primary" :disabled="!online" @click="sheet = { mode: 'create' }">
-          Set a goal
+          {{ t('goals.setGoal') }}
         </button>
       </template>
-      <p v-else class="muted">{{ tab === 'achieved' ? 'Reached goals land here and stay here.' : 'Goals you set aside appear here.' }}</p>
+      <p v-else class="muted">{{ tab === 'achieved' ? t('goals.emptyAchieved') : t('goals.emptyAbandoned') }}</p>
     </div>
 
     <div v-else class="stack">
@@ -123,7 +125,7 @@ async function confirmDelete() {
         @remove="deleting = $event" />
     </div>
 
-    <BottomSheet :open="sheet !== null" :title="sheet?.mode === 'edit' ? 'Edit goal' : 'New goal'" @close="sheet = null">
+    <BottomSheet :open="sheet !== null" :title="sheet?.mode === 'edit' ? t('goals.editGoal') : t('goals.newGoal')" @close="sheet = null">
       <GoalForm
         :goal="sheet?.mode === 'edit' ? sheet.goal : undefined"
         :habits="habits.active"
@@ -135,13 +137,13 @@ async function confirmDelete() {
       <p v-if="form.formError.value" class="alert" role="alert">{{ form.formError.value }}</p>
     </BottomSheet>
 
-    <BottomSheet :open="deleting !== null" title="Delete goal?" @close="deleting = null">
+    <BottomSheet :open="deleting !== null" :title="t('goals.deleteTitle')" @close="deleting = null">
       <div class="stack">
-        <p class="muted">“{{ deleting?.title }}” will be removed. The habit and its history stay.</p>
+        <p class="muted">{{ t('goals.deleteBody', { title: deleting?.title ?? '' }) }}</p>
         <div class="row">
-          <button type="button" class="btn" @click="deleting = null">Cancel</button>
+          <button type="button" class="btn" @click="deleting = null">{{ t('common.cancel') }}</button>
           <span class="spacer" />
-          <button type="button" class="btn btn--danger" @click="confirmDelete">Delete</button>
+          <button type="button" class="btn btn--danger" @click="confirmDelete">{{ t('common.delete') }}</button>
         </div>
       </div>
     </BottomSheet>

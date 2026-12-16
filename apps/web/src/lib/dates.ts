@@ -45,37 +45,21 @@ export function startOfWeek(date: IsoDate): IsoDate {
   return shiftDays(date, -weekday(date));
 }
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+/**
+ * Formatting goes through Intl so names follow the active language ("Mon" /
+ * "Sen", "Dec" / "Des"). Dates are formatted in UTC because they were
+ * parsed at UTC midnight; the device timezone must not shift the day.
+ */
+function fmt(date: IsoDate, locale: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(new Date(toUtc(date)));
+}
 
-export function weekdayLabel(date: IsoDate): string {
-  return WEEKDAYS[weekday(date)] ?? '';
+export function weekdayLabel(date: IsoDate, locale = 'en-GB'): string {
+  return fmt(date, locale, { weekday: 'short' });
 }
 
 /** "12 Jun", or "12 Jun 2025" when the year differs from `reference`'s. */
-export function shortDate(date: IsoDate, reference?: IsoDate): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const base = `${d} ${MONTHS[m - 1]}`;
-  return reference && reference.slice(0, 4) !== String(y) ? `${base} ${y}` : base;
-}
-
-/** "Today", "Yesterday", "3 days ago", or a short date. */
-export function relativeDay(date: IsoDate, today: IsoDate): string {
-  const diff = daysBetween(date, today);
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'yesterday';
-  if (diff > 1 && diff < 7) return `${diff} days ago`;
-  return shortDate(date, today);
-}
-
-export function pluralDays(n: number): string {
-  return `${n} ${n === 1 ? 'day' : 'days'}`;
-}
-
-export function greeting(now: Date = new Date()): string {
-  const h = now.getHours();
-  if (h < 5) return 'Still up';
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
+export function shortDate(date: IsoDate, reference?: IsoDate, locale = 'en-GB'): string {
+  const withYear = reference !== undefined && reference.slice(0, 4) !== date.slice(0, 4);
+  return fmt(date, locale, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
 }

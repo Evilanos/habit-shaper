@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useGoalsStore } from '@/stores/goals';
 import { useHabitsStore } from '@/stores/habits';
 import { router } from '@/router';
+import { i18n, translate } from '@/i18n';
 
 const auth = useAuthStore();
 const habits = useHabitsStore();
@@ -22,6 +23,12 @@ watch(
     if (!router.currentRoute.value.meta.guestOnly) void router.replace({ name: 'login' });
   },
 );
+
+// Switching language re-titles the current tab without waiting for a navigation.
+watch(i18n.global.locale, () => {
+  const key = router.currentRoute.value.meta.title;
+  document.title = key ? `${translate(`titles.${key}`)} · Habit Shaper` : 'Habit Shaper';
+});
 </script>
 
 <template>

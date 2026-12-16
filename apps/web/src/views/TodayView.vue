@@ -12,7 +12,7 @@ import { useForm } from '@/composables/useForm';
 import { useOnline } from '@/composables/useOnline';
 import { useToast } from '@/composables/useToast';
 import { useToday } from '@/composables/useToday';
-import { greeting, shortDate, weekdayLabel } from '@/lib/dates';
+import { useFormat } from '@/i18n/useFormat';
 import { useAuthStore } from '@/stores/auth';
 import { useHabitsStore } from '@/stores/habits';
 
@@ -22,6 +22,7 @@ const today = useToday();
 const online = useOnline();
 const toast = useToast();
 const form = useForm();
+const { t, date, weekday, greeting } = useFormat();
 
 const creating = ref(false);
 const slipFor = ref<Habit | null>(null);
@@ -54,8 +55,8 @@ async function runToggle(habit: Habit, note?: string): Promise<boolean> {
     await store.toggleToday(habit, note);
     if (habit.type === 'build' && !wasMarked) {
       const current = store.habits.find((h) => h.id === habit.id);
-      toast.show(`${habit.name} done — ${current?.stats.currentStreak ?? 1} day streak`, 'success', {
-        label: 'Undo',
+      toast.show(t('today.doneToast', { name: habit.name, n: current?.stats.currentStreak ?? 1 }), 'success', {
+        label: t('today.undo'),
         run: () => void store.toggleToday(current ?? habit),
       });
     }
@@ -71,7 +72,7 @@ async function confirmSlip() {
   if (!habit) return;
   slipFor.value = null;
   if (await runToggle(habit, slipNote.value.trim() || undefined)) {
-    toast.show('Logged. Streaks restart — the habit doesn’t.', 'info');
+    toast.show(t('today.slipToast'), 'info');
   }
 }
 
@@ -79,7 +80,7 @@ async function createHabit(input: HabitInput) {
   const created = await form.submit(() => store.create(input));
   if (created) {
     creating.value = false;
-    toast.show(`${created.name} added`, 'success');
+    toast.show(t('today.added', { name: created.name }), 'success');
   }
 }
 </script>
@@ -88,22 +89,22 @@ async function createHabit(input: HabitInput) {
   <section class="today">
     <header class="today__header">
       <div>
-        <p class="muted small">{{ weekdayLabel(today) }}, {{ shortDate(today) }}</p>
+        <p class="muted small">{{ weekday(today) }}, {{ date(today) }}</p>
         <h1>{{ greeting() }}{{ auth.name ? `, ${auth.name}` : '' }}</h1>
       </div>
-      <button type="button" class="btn btn--primary btn--icon" aria-label="New habit" :disabled="!online" @click="creating = true">
+      <button type="button" class="btn btn--primary btn--icon" :aria-label="t('today.newHabit')" :disabled="!online" @click="creating = true">
         <AppIcon name="plus" />
       </button>
     </header>
 
     <div v-if="store.active.length" class="summary card">
-      <ProgressRing :value="progress" :label="`${store.doneToday} of ${store.active.length} on track today`">
+      <ProgressRing :value="progress" :label="t('today.onTrackLabel', { done: store.doneToday, total: store.active.length })">
         <strong>{{ store.doneToday }}/{{ store.active.length }}</strong>
       </ProgressRing>
       <div>
-        <h2>{{ allDone ? 'Every habit on track' : 'On track today' }}</h2>
+        <h2>{{ allDone ? t('today.allDoneTitle') : t('today.onTrackTitle') }}</h2>
         <p class="muted small">
-          {{ allDone ? 'That is a perfect day. See you tomorrow.' : 'Build habits count once checked; break habits count while you stay clean.' }}
+          {{ allDone ? t('today.allDoneBody') : t('today.explainer') }}
         </p>
       </div>
     </div>
@@ -116,43 +117,43 @@ async function createHabit(input: HabitInput) {
 
     <div v-else-if="!store.active.length" class="empty card">
       <span class="empty__art" aria-hidden="true">🌱</span>
-      <h2>Start with one small habit</h2>
-      <p class="muted">Something to build — or something to break. You can add more any time.</p>
+      <h2>{{ t('today.emptyTitle') }}</h2>
+      <p class="muted">{{ t('today.emptyBody') }}</p>
       <button type="button" class="btn btn--primary" :disabled="!online" @click="creating = true">
-        <AppIcon name="plus" /> Add your first habit
+        <AppIcon name="plus" /> {{ t('today.addFirst') }}
       </button>
     </div>
 
     <template v-else>
       <section v-if="building.length" class="group" aria-labelledby="g-build">
-        <h2 id="g-build" class="group__title"><span class="chip chip--build">Building</span></h2>
+        <h2 id="g-build" class="group__title"><span class="chip chip--build">{{ t('common.building') }}</span></h2>
         <HabitCard v-for="h in building" :key="h.id" :habit="h" :today="today"
           :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" />
       </section>
       <section v-if="breaking.length" class="group" aria-labelledby="g-break">
-        <h2 id="g-break" class="group__title"><span class="chip chip--break">Breaking</span></h2>
+        <h2 id="g-break" class="group__title"><span class="chip chip--break">{{ t('common.breaking') }}</span></h2>
         <HabitCard v-for="h in breaking" :key="h.id" :habit="h" :today="today"
           :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" />
       </section>
     </template>
 
-    <BottomSheet :open="creating" title="New habit" @close="creating = false">
+    <BottomSheet :open="creating" :title="t('today.newHabit')" @close="creating = false">
       <HabitForm :busy="form.busy.value" :errors="form.fieldErrors.value" @submit="createHabit" @cancel="creating = false" />
       <p v-if="form.formError.value" class="alert" role="alert">{{ form.formError.value }}</p>
     </BottomSheet>
 
-    <BottomSheet :open="slipFor !== null" title="Log a slip" @close="slipFor = null">
+    <BottomSheet :open="slipFor !== null" :title="t('today.slipTitle')" @close="slipFor = null">
       <form class="stack" @submit.prevent="confirmSlip">
         <p class="muted">
-          This resets the clean streak for <strong>{{ slipFor?.name }}</strong>. Your best run stays on record.
+          {{ t('today.slipBody', { name: slipFor?.name ?? '' }) }}
         </p>
-        <FormField id="slip-note" label="What happened? (optional)" hint="Spotting triggers is how slips get rarer.">
+        <FormField id="slip-note" :label="t('today.slipNote')" :hint="t('today.slipHint')">
           <textarea id="slip-note" v-model="slipNote" class="textarea" maxlength="300" />
         </FormField>
         <div class="row">
-          <button type="button" class="btn" @click="slipFor = null">Cancel</button>
+          <button type="button" class="btn" @click="slipFor = null">{{ t('common.cancel') }}</button>
           <span class="spacer" />
-          <button type="submit" class="btn btn--danger">Log slip</button>
+          <button type="submit" class="btn btn--danger">{{ t('today.slipConfirm') }}</button>
         </div>
       </form>
     </BottomSheet>

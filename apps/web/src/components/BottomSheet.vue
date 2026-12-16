@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import AppIcon from './AppIcon.vue';
 
 /**
@@ -10,6 +11,7 @@ import AppIcon from './AppIcon.vue';
 const props = defineProps<{ open: boolean; title: string }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
+const { t } = useI18n();
 
 watch(
   () => props.open,
@@ -39,7 +41,7 @@ function onBackdrop(e: MouseEvent) {
     <div class="sheet__body">
       <header class="sheet__header">
         <h2>{{ title }}</h2>
-        <button type="button" class="btn btn--ghost btn--icon" aria-label="Close" @click="emit('close')">
+        <button type="button" class="btn btn--ghost btn--icon" :aria-label="t('common.close')" @click="emit('close')">
           <AppIcon name="close" />
         </button>
       </header>

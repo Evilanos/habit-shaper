@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { authApi } from '@/api/endpoints';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
@@ -7,6 +8,7 @@ import FormField from '@/components/FormField.vue';
 import { useForm } from '@/composables/useForm';
 import { useOnline } from '@/composables/useOnline';
 import { useToast } from '@/composables/useToast';
+import { LOCALES, setLocale, type Locale } from '@/i18n';
 import { useAuthStore } from '@/stores/auth';
 import { useHabitsStore } from '@/stores/habits';
 
@@ -14,6 +16,11 @@ const auth = useAuthStore();
 const habits = useHabitsStore();
 const online = useOnline();
 const toast = useToast();
+const { t, locale } = useI18n();
+
+function chooseLocale(code: Locale) {
+  setLocale(code);
+}
 
 const profileForm = useForm();
 const passwordForm = useForm();
@@ -32,7 +39,7 @@ void habits.load();
 
 async function saveProfile() {
   const ok = await profileForm.submit(() => auth.updateProfile(displayName.value.trim() || null).then(() => true));
-  if (ok) toast.show('Profile saved', 'success');
+  if (ok) toast.show(t('profile.saved'), 'success');
 }
 
 async function changePassword() {
@@ -42,13 +49,13 @@ async function changePassword() {
   if (ok) {
     currentPassword.value = '';
     newPassword.value = '';
-    toast.show('Password changed — other devices were signed out', 'success');
+    toast.show(t('profile.passwordChanged'), 'success');
   }
 }
 
 async function signOutOthers() {
   const ok = await sessionsForm.submit(() => auth.signOutOtherDevices().then(() => true));
-  if (ok) toast.show('Signed out on every other device', 'success');
+  if (ok) toast.show(t('profile.signedOutOthers'), 'success');
 }
 
 async function deleteAccount() {
@@ -56,7 +63,7 @@ async function deleteAccount() {
   if (ok) {
     deleting.value = false;
     auth.logout();
-    toast.show('Your account and all its data were deleted');
+    toast.show(t('profile.deleted'));
   }
 }
 </script>
@@ -72,73 +79,82 @@ async function deleteAccount() {
     </header>
 
     <div class="card stats">
-      <div><strong>{{ habits.active.length }}</strong><span class="small muted">active habits</span></div>
-      <div><strong>{{ habits.archived.length }}</strong><span class="small muted">archived</span></div>
+      <div><strong>{{ habits.active.length }}</strong><span class="small muted">{{ t('profile.activeHabits') }}</span></div>
+      <div><strong>{{ habits.archived.length }}</strong><span class="small muted">{{ t('profile.archivedCount') }}</span></div>
     </div>
 
     <section v-if="habits.archived.length" class="card stack" aria-labelledby="archived-title">
-      <h2 id="archived-title">Archived habits</h2>
+      <h2 id="archived-title">{{ t('profile.archivedHabits') }}</h2>
       <RouterLink v-for="h in habits.archived" :key="h.id" :to="{ name: 'habit', params: { id: h.id } }" class="archived">
         <span aria-hidden="true">{{ h.icon || '📦' }}</span> {{ h.name }}
       </RouterLink>
     </section>
 
     <form class="card stack" @submit.prevent="saveProfile">
-      <h2>Profile</h2>
-      <FormField id="display-name" label="Display name" :error="profileForm.fieldErrors.value.displayName" v-slot="{ describedby, invalid }">
+      <h2>{{ t('profile.profile') }}</h2>
+      <FormField id="display-name" :label="t('profile.displayName')" :error="profileForm.fieldErrors.value.displayName" v-slot="{ describedby, invalid }">
         <input id="display-name" v-model="displayName" class="input" maxlength="100" :aria-invalid="invalid" :aria-describedby="describedby" />
       </FormField>
       <p v-if="profileForm.formError.value" class="alert">{{ profileForm.formError.value }}</p>
-      <button type="submit" class="btn btn--primary" :disabled="profileForm.busy.value || !online">Save</button>
+      <button type="submit" class="btn btn--primary" :disabled="profileForm.busy.value || !online">{{ t('common.save') }}</button>
     </form>
 
+    <section class="card stack" aria-labelledby="language-title">
+      <h2 id="language-title">{{ t('profile.language') }}</h2>
+      <div class="segmented" role="group" :aria-label="t('profile.language')">
+        <button v-for="l in LOCALES" :key="l.code" type="button" :aria-pressed="locale === l.code" :lang="l.code"
+          @click="chooseLocale(l.code)">{{ l.label }}</button>
+      </div>
+      <p class="field__hint">{{ t('profile.languageHint') }}</p>
+    </section>
+
     <form class="card stack" @submit.prevent="changePassword">
-      <h2>Change password</h2>
-      <FormField id="current-pw" label="Current password" :error="passwordForm.fieldErrors.value.currentPassword" v-slot="{ describedby, invalid }">
+      <h2>{{ t('profile.changePassword') }}</h2>
+      <FormField id="current-pw" :label="t('profile.currentPassword')" :error="passwordForm.fieldErrors.value.currentPassword" v-slot="{ describedby, invalid }">
         <input id="current-pw" v-model="currentPassword" class="input" type="password" autocomplete="current-password" :aria-invalid="invalid" :aria-describedby="describedby" />
       </FormField>
-      <FormField id="new-pw" label="New password" hint="At least 8 characters." :error="passwordForm.fieldErrors.value.newPassword" v-slot="{ describedby, invalid }">
+      <FormField id="new-pw" :label="t('profile.newPassword')" :hint="t('auth.passwordHint')" :error="passwordForm.fieldErrors.value.newPassword" v-slot="{ describedby, invalid }">
         <input id="new-pw" v-model="newPassword" class="input" type="password" autocomplete="new-password" :aria-invalid="invalid" :aria-describedby="describedby" />
       </FormField>
       <p v-if="passwordForm.formError.value" class="alert">{{ passwordForm.formError.value }}</p>
-      <button type="submit" class="btn" :disabled="passwordForm.busy.value || !online || !currentPassword || !newPassword">Update password</button>
-      <p class="field__hint">Changing your password signs you out on every other device.</p>
+      <button type="submit" class="btn" :disabled="passwordForm.busy.value || !online || !currentPassword || !newPassword">{{ t('profile.updatePassword') }}</button>
+      <p class="field__hint">{{ t('profile.passwordNote') }}</p>
     </form>
 
     <section class="card stack" aria-labelledby="sessions-title">
-      <h2 id="sessions-title">Devices</h2>
-      <p class="small muted">Lost a phone or used a shared computer? End every session except this one.</p>
+      <h2 id="sessions-title">{{ t('profile.devices') }}</h2>
+      <p class="small muted">{{ t('profile.devicesBody') }}</p>
       <p v-if="sessionsForm.formError.value" class="alert">{{ sessionsForm.formError.value }}</p>
       <button type="button" class="btn" :disabled="sessionsForm.busy.value || !online" @click="signOutOthers">
-        Sign out other devices
+        {{ t('profile.signOutOthers') }}
       </button>
     </section>
 
     <div class="stack">
       <button type="button" class="btn btn--block" @click="auth.logout()">
-        <AppIcon name="logout" :size="18" /> Sign out
+        <AppIcon name="logout" :size="18" /> {{ t('profile.signOut') }}
       </button>
       <button type="button" class="btn btn--ghost btn--block danger" :disabled="!online" @click="deleting = true">
-        Delete account
+        {{ t('profile.deleteAccount') }}
       </button>
     </div>
 
-    <BottomSheet :open="deleting" title="Delete your account?" @close="deleting = false">
+    <BottomSheet :open="deleting" :title="t('profile.deleteTitle')" @close="deleting = false">
       <form class="stack" @submit.prevent="deleteAccount">
-        <p class="muted">Every habit, logged day and goal is removed permanently. This cannot be undone.</p>
-        <FormField id="delete-pw" label="Confirm with your password" :error="deleteForm.fieldErrors.value.password" v-slot="{ describedby, invalid }">
+        <p class="muted">{{ t('profile.deleteBody') }}</p>
+        <FormField id="delete-pw" :label="t('profile.deleteConfirm')" :error="deleteForm.fieldErrors.value.password" v-slot="{ describedby, invalid }">
           <input id="delete-pw" v-model="deletePassword" class="input" type="password" autocomplete="current-password" :aria-invalid="invalid" :aria-describedby="describedby" />
         </FormField>
         <p v-if="deleteForm.formError.value" class="alert">{{ deleteForm.formError.value }}</p>
         <div class="row">
-          <button type="button" class="btn" @click="deleting = false">Cancel</button>
+          <button type="button" class="btn" @click="deleting = false">{{ t('common.cancel') }}</button>
           <span class="spacer" />
-          <button type="submit" class="btn btn--danger" :disabled="deleteForm.busy.value || !deletePassword">Delete everything</button>
+          <button type="submit" class="btn btn--danger" :disabled="deleteForm.busy.value || !deletePassword">{{ t('profile.deleteEverything') }}</button>
         </div>
       </form>
     </BottomSheet>
 
-    <p class="small muted center">Habit Shaper · works offline once installed</p>
+    <p class="small muted center">{{ t('profile.footer') }}</p>
   </section>
 </template>
 

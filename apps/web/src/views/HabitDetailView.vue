@@ -11,7 +11,8 @@ import { useForm } from '@/composables/useForm';
 import { useOnline } from '@/composables/useOnline';
 import { useToast } from '@/composables/useToast';
 import { useToday } from '@/composables/useToday';
-import { pluralDays, relativeDay, shiftDays, shortDate, weekdayLabel } from '@/lib/dates';
+import { useFormat } from '@/i18n/useFormat';
+import { shiftDays } from '@/lib/dates';
 import { buildWeeks, isEditable, type DayCell } from '@/lib/weeks';
 import { useHabitsStore } from '@/stores/habits';
 
@@ -24,6 +25,7 @@ const today = useToday();
 const online = useOnline();
 const toast = useToast();
 const form = useForm();
+const { t, days, date, weekday, relative, percent } = useFormat();
 
 const habit = ref<Habit | null>(null);
 const logs = ref<HabitLog[]>([]);
@@ -56,8 +58,11 @@ const weeks = computed(() =>
 const slips = computed(() => [...logs.value].filter((l) => l.status === 'relapsed').reverse().slice(0, 8));
 
 function cellLabel(cell: DayCell): string {
-  const what = isBuild.value ? (cell.marked ? 'done' : 'not done') : cell.marked ? 'slipped' : 'clean';
-  return `${weekdayLabel(cell.date)} ${shortDate(cell.date, today.value)}: ${cell.isFuture || cell.isBeforeStart ? 'not tracked' : what}`;
+  const what = isBuild.value
+    ? t(cell.marked ? 'detail.done' : 'detail.notDone')
+    : t(cell.marked ? 'detail.slippedCell' : 'detail.clean');
+  const state = cell.isFuture || cell.isBeforeStart ? t('detail.notTracked') : what;
+  return `${weekday(cell.date)} ${date(cell.date, today.value)}: ${state}`;
 }
 
 /** Back-filling a forgotten day is the most common correction, so any past cell is one tap. */
@@ -92,14 +97,14 @@ async function save(input: HabitInput) {
   if (updated) {
     habit.value = updated;
     editing.value = false;
-    toast.show('Saved', 'success');
+    toast.show(t('detail.saved'), 'success');
   }
 }
 
 async function setArchived(archived: boolean) {
   try {
     habit.value = await store.update(props.id, { archived });
-    toast.show(archived ? 'Archived — history kept' : 'Restored', 'success');
+    toast.show(archived ? t('detail.archivedToast') : t('detail.restoredToast'), 'success');
   } catch (e) {
     toast.show(messageOf(e), 'error');
   }
@@ -108,7 +113,7 @@ async function setArchived(archived: boolean) {
 async function remove() {
   try {
     await store.remove(props.id);
-    toast.show('Habit deleted');
+    toast.show(t('detail.deleted'));
     await router.replace({ name: 'today' });
   } catch (e) {
     toast.show(messageOf(e), 'error');
@@ -119,12 +124,12 @@ async function remove() {
 <template>
   <section class="detail">
     <header class="detail__top">
-      <RouterLink :to="{ name: 'today' }" class="btn btn--ghost btn--icon" aria-label="Back to today">
+      <RouterLink :to="{ name: 'today' }" class="btn btn--ghost btn--icon" :aria-label="t('detail.backToToday')">
         <AppIcon name="back" />
       </RouterLink>
       <span class="spacer" />
       <template v-if="habit">
-        <button type="button" class="btn btn--ghost btn--icon" aria-label="Edit habit" :disabled="!online" @click="editing = true">
+        <button type="button" class="btn btn--ghost btn--icon" :aria-label="t('detail.editHabit')" :disabled="!online" @click="editing = true">
           <AppIcon name="edit" />
         </button>
       </template>
@@ -137,8 +142,8 @@ async function remove() {
       <div class="detail__head" :style="{ '--accent': habit.color ?? 'var(--brand)' }">
         <span class="detail__icon" aria-hidden="true">{{ habit.icon || (isBuild ? '🌱' : '✋') }}</span>
         <div>
-          <span class="chip" :class="isBuild ? 'chip--build' : 'chip--break'">{{ isBuild ? 'Building' : 'Breaking' }}</span>
-          <span v-if="habit.archivedAt" class="chip">Archived</span>
+          <span class="chip" :class="isBuild ? 'chip--build' : 'chip--break'">{{ isBuild ? t('common.building') : t('common.breaking') }}</span>
+          <span v-if="habit.archivedAt" class="chip">{{ t('common.archived') }}</span>
           <h1>{{ habit.name }}</h1>
           <p v-if="habit.description" class="muted">{{ habit.description }}</p>
         </div>
@@ -147,29 +152,29 @@ async function remove() {
       <div class="tiles">
         <div class="tile card">
           <span class="tile__value">{{ habit.stats.currentStreak }}</span>
-          <span class="tile__label">{{ isBuild ? 'Current streak' : 'Days clean' }}</span>
+          <span class="tile__label">{{ isBuild ? t('detail.currentStreak') : t('detail.daysClean') }}</span>
         </div>
         <div class="tile card">
           <span class="tile__value">{{ habit.stats.longestStreak }}</span>
-          <span class="tile__label">Best run</span>
+          <span class="tile__label">{{ t('detail.bestRun') }}</span>
         </div>
         <div class="tile card">
-          <span class="tile__value">{{ Math.round(habit.stats.weeklyCompletionRate * 100) }}%</span>
+          <span class="tile__value">{{ percent(habit.stats.weeklyCompletionRate) }}</span>
           <span class="tile__label">
-            {{ habit.stats.weeklyCompletedDays }}/{{ habit.stats.weeklyWindowDays }} {{ isBuild ? 'done' : 'clean' }}
+            {{ habit.stats.weeklyCompletedDays }}/{{ habit.stats.weeklyWindowDays }} {{ isBuild ? t('detail.done') : t('detail.clean') }}
           </span>
         </div>
       </div>
 
       <section class="card history" aria-labelledby="history-title">
         <div class="row">
-          <h2 id="history-title">Last {{ WEEKS }} weeks</h2>
+          <h2 id="history-title">{{ t('detail.lastWeeks', { n: WEEKS }) }}</h2>
           <span class="spacer" />
-          <span class="small muted">Tap a day to correct it</span>
+          <span class="small muted">{{ t('detail.tapToCorrect') }}</span>
         </div>
-        <div class="grid" role="grid" :aria-label="`History for ${habit.name}`">
+        <div class="grid" role="grid" :aria-label="t('detail.historyFor', { name: habit.name })">
           <div class="grid__labels" aria-hidden="true">
-            <span v-for="(d, i) in ['M', 'T', 'W', 'T', 'F', 'S', 'S']" :key="i">{{ d }}</span>
+            <span v-for="(d, i) in t('detail.weekdaysShort').split(',')" :key="i">{{ d }}</span>
           </div>
           <div v-for="w in weeks" :key="w.start" class="grid__week" role="row">
             <button
@@ -194,52 +199,51 @@ async function remove() {
           </div>
         </div>
         <div class="legend small muted">
-          <span><i class="cell cell--legend" :class="`cell--${habit.type} is-marked`" /> {{ isBuild ? 'Done' : 'Slip' }}</span>
-          <span><i class="cell cell--legend" :class="`cell--${habit.type}`" /> {{ isBuild ? 'Missed' : 'Clean' }}</span>
-          <span>Tracking since {{ shortDate(habit.createdOn, today) }}</span>
+          <span><i class="cell cell--legend" :class="`cell--${habit.type} is-marked`" /> {{ isBuild ? t('detail.legendDone') : t('habit.slip') }}</span>
+          <span><i class="cell cell--legend" :class="`cell--${habit.type}`" /> {{ isBuild ? t('detail.missed') : t('detail.legendClean') }}</span>
+          <span>{{ t('detail.trackingSince', { date: date(habit.createdOn, today) }) }}</span>
         </div>
       </section>
 
       <section v-if="!isBuild" class="card stack" aria-labelledby="slips-title">
-        <h2 id="slips-title">Recent slips</h2>
-        <p v-if="!slips.length" class="muted">None in the last {{ WEEKS }} weeks. 🎉</p>
+        <h2 id="slips-title">{{ t('detail.recentSlips') }}</h2>
+        <p v-if="!slips.length" class="muted">{{ t('detail.noSlipsIn', { n: WEEKS }) }}</p>
         <ul v-else class="slips">
           <li v-for="s in slips" :key="s.id">
-            <strong>{{ relativeDay(s.date, today) }}</strong>
-            <span class="muted"> — {{ s.note || 'no note' }}</span>
+            <strong>{{ relative(s.date, today) }}</strong>
+            <span class="muted"> — {{ s.note || t('detail.noNote') }}</span>
           </li>
         </ul>
         <p v-if="habit.stats.lastRelapseDate" class="small muted">
-          {{ pluralDays(habit.stats.currentStreak) }} since the last one.
+          {{ t('detail.sinceLast', { days: days(habit.stats.currentStreak) }) }}
         </p>
       </section>
 
       <section class="danger-zone">
         <button v-if="!habit.archivedAt" type="button" class="btn" :disabled="!online" @click="setArchived(true)">
-          <AppIcon name="archive" :size="18" /> Archive
+          <AppIcon name="archive" :size="18" /> {{ t('detail.archive') }}
         </button>
         <button v-else type="button" class="btn" :disabled="!online" @click="setArchived(false)">
-          <AppIcon name="restore" :size="18" /> Restore
+          <AppIcon name="restore" :size="18" /> {{ t('detail.restore') }}
         </button>
         <button type="button" class="btn btn--ghost danger" :disabled="!online" @click="confirmingDelete = true">
-          <AppIcon name="trash" :size="18" /> Delete
+          <AppIcon name="trash" :size="18" /> {{ t('common.delete') }}
         </button>
       </section>
 
-      <BottomSheet :open="editing" title="Edit habit" @close="editing = false">
+      <BottomSheet :open="editing" :title="t('detail.editHabit')" @close="editing = false">
         <HabitForm :habit="habit" :busy="form.busy.value" :errors="form.fieldErrors.value" @submit="save" @cancel="editing = false" />
       </BottomSheet>
 
-      <BottomSheet :open="confirmingDelete" title="Delete this habit?" @close="confirmingDelete = false">
+      <BottomSheet :open="confirmingDelete" :title="t('detail.deleteTitle')" @close="confirmingDelete = false">
         <div class="stack">
           <p class="muted">
-            This removes <strong>{{ habit.name }}</strong>, its whole history and any goals linked to it.
-            Archiving keeps the history instead.
+            {{ t('detail.deleteBody', { name: habit.name }) }}
           </p>
           <div class="row">
-            <button type="button" class="btn" @click="confirmingDelete = false">Keep it</button>
+            <button type="button" class="btn" @click="confirmingDelete = false">{{ t('detail.keep') }}</button>
             <span class="spacer" />
-            <button type="button" class="btn btn--danger" @click="remove">Delete forever</button>
+            <button type="button" class="btn btn--danger" @click="remove">{{ t('detail.deleteForever') }}</button>
           </div>
         </div>
       </BottomSheet>

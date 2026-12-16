@@ -1,3 +1,4 @@
+import { currentLocale, translate } from '@/i18n';
 import type { ApiErrorBody } from './types';
 
 /**
@@ -59,7 +60,8 @@ export async function request<T>(
     if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   }
 
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  // The server translates its error messages into this language.
+  const headers: Record<string, string> = { Accept: 'application/json', 'Accept-Language': currentLocale() };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -72,7 +74,7 @@ export async function request<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError(0, 'OFFLINE', 'You appear to be offline. Changes need a connection.');
+    throw new ApiError(0, 'OFFLINE', translate('common.offlineError'));
   }
 
   if (response.status === 204) return undefined as T;
@@ -95,5 +97,5 @@ export async function request<T>(
 export function messageOf(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
-  return 'Something went wrong';
+  return translate('common.genericError');
 }

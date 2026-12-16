@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import HabitCard from '@/components/HabitCard.vue';
 import type { Habit } from '@/api/types';
+import { i18n } from '@/i18n';
 
 function habit(over: Partial<Habit> = {}): Habit {
   return {
@@ -18,8 +19,12 @@ function habit(over: Partial<Habit> = {}): Habit {
 const mountCard = (h: Habit, disabled = false) =>
   mount(HabitCard, {
     props: { habit: h, today: '2026-06-03', busy: false, disabled },
-    global: { stubs: { RouterLink: RouterLinkStub } },
+    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub } },
   });
+
+afterEach(() => {
+  i18n.global.locale.value = 'en';
+});
 
 describe('HabitCard', () => {
   it('renders the weekly window from the payload, never a literal seven', () => {
@@ -34,8 +39,21 @@ describe('HabitCard', () => {
 
   it('uses clean-day wording for break habits', () => {
     const w = mountCard(habit({ type: 'break', stats: { ...habit().stats, lastRelapseDate: '2026-06-02' } }));
-    expect(w.text()).toContain('days clean');
     expect(w.text()).toContain('Last slip yesterday');
+    expect(w.find('.sr-only').text()).toBe('days clean');
+  });
+
+  it('pluralises one day correctly', () => {
+    const w = mountCard(habit({ stats: { ...habit().stats, weeklyCompletedDays: 1, weeklyWindowDays: 1 } }));
+    expect(w.text()).toContain('1 of 1 day done');
+  });
+
+  it('speaks Indonesian when the locale is id', () => {
+    i18n.global.locale.value = 'id';
+    const w = mountCard(habit({ type: 'break', stats: { ...habit().stats, lastRelapseDate: '2026-06-02' } }));
+    expect(w.text()).toContain('2 dari 3 hari bersih');
+    expect(w.text()).toContain('Terakhir kambuh kemarin');
+    expect(w.get('button').attributes('aria-label')).toBe('Catat kambuh hari ini untuk Meditate');
   });
 
   it('emits toggle and respects the disabled (offline) state', async () => {

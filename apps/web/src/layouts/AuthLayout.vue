@@ -7,7 +7,7 @@ defineProps<{ title: string; subtitle: string }>();
     <div class="auth__panel">
       <div class="auth__brand">
         <img src="/icons/icon-192.png" alt="" width="56" height="56" />
-        <p class="muted small">Habit Shaper</p>
+        <p class="muted small">{{ $t('app.name') }}</p>
       </div>
       <h1>{{ title }}</h1>
       <p class="muted">{{ subtitle }}</p>

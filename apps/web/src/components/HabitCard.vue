@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { Habit } from '@/api/types';
-import { pluralDays, relativeDay } from '@/lib/dates';
+import { useFormat } from '@/i18n/useFormat';
 import AppIcon from './AppIcon.vue';
 
 const props = defineProps<{ habit: Habit; today: string; busy: boolean; disabled: boolean }>();
@@ -12,10 +12,11 @@ const marked = computed(() => props.habit.todayLog !== null);
 const stats = computed(() => props.habit.stats);
 const accent = computed(() => props.habit.color ?? (isBuild.value ? 'var(--build)' : 'var(--break)'));
 
+const { t, days, relative } = useFormat();
+
 const headline = computed(() => {
   const n = stats.value.currentStreak;
-  if (isBuild.value) return { value: n, label: n === 1 ? 'day streak' : 'day streak' };
-  return { value: n, label: n === 1 ? 'day clean' : 'days clean' };
+  return { value: n, label: isBuild.value ? t('habit.dayStreak') : t('habit.daysClean', n) };
 });
 
 /**
@@ -25,24 +26,25 @@ const headline = computed(() => {
  */
 const status = computed(() => {
   if (isBuild.value) {
-    if (marked.value) return 'Done today';
-    return stats.value.currentStreak > 0 ? 'Keep it alive today' : 'Not done yet';
+    if (marked.value) return t('habit.doneToday');
+    return stats.value.currentStreak > 0 ? t('habit.keepAlive') : t('habit.notDone');
   }
-  if (marked.value) return 'Slipped today';
+  if (marked.value) return t('habit.slippedToday');
   return stats.value.lastRelapseDate
-    ? `Last slip ${relativeDay(stats.value.lastRelapseDate, props.today)}`
-    : 'No slips yet';
+    ? t('habit.lastSlip', { when: relative(stats.value.lastRelapseDate, props.today) })
+    : t('habit.noSlips');
 });
 
 const weekly = computed(() => {
   const s = stats.value;
-  const verb = isBuild.value ? 'done' : 'clean';
-  return `${s.weeklyCompletedDays} of ${pluralDays(s.weeklyWindowDays)} ${verb}`;
+  const values = { done: s.weeklyCompletedDays, window: days(s.weeklyWindowDays) };
+  return isBuild.value ? t('habit.weeklyDone', values) : t('habit.weeklyClean', values);
 });
 
 const actionLabel = computed(() => {
-  if (isBuild.value) return marked.value ? `Undo done for ${props.habit.name}` : `Mark ${props.habit.name} done today`;
-  return marked.value ? `Remove today's slip for ${props.habit.name}` : `Log a slip today for ${props.habit.name}`;
+  const name = props.habit.name;
+  if (isBuild.value) return marked.value ? t('habit.undoDone', { name }) : t('habit.markDone', { name });
+  return marked.value ? t('habit.removeSlip', { name }) : t('habit.logSlip', { name });
 });
 </script>
 
@@ -76,7 +78,7 @@ const actionLabel = computed(() => {
       @click="emit('toggle', habit)"
     >
       <AppIcon v-if="isBuild" name="check" :size="26" />
-      <span v-else class="habit__slip">{{ marked ? 'Slipped' : 'Slip' }}</span>
+      <span v-else class="habit__slip">{{ marked ? t('habit.slipped') : t('habit.slip') }}</span>
     </button>
   </article>
 </template>

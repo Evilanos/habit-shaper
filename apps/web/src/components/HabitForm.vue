@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 import type { Habit, HabitInput, HabitType } from '@/api/types';
+import { useI18n } from 'vue-i18n';
 import FormField from './FormField.vue';
 
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
   errors: Record<string, string>;
 }>();
 const emit = defineEmits<{ submit: [input: HabitInput]; cancel: [] }>();
+const { t } = useI18n();
 
 const COLORS = ['#2f7d5d', '#3a6ea5', '#c27c0e', '#1f8a9e', '#8a4f9e', '#b4543a', '#5b6470'];
 const ICONS = {
@@ -38,42 +40,42 @@ function onSubmit() {
 <template>
   <form class="stack" novalidate @submit.prevent="onSubmit">
     <fieldset v-if="!habit" class="kind">
-      <legend class="field__label">What kind of habit?</legend>
+      <legend class="field__label">{{ t('habitForm.kindLegend') }}</legend>
       <div class="kind__options">
         <label class="kind__option" :class="{ 'is-on': form.type === 'build' }">
           <input v-model="form.type" type="radio" value="build" class="sr-only" />
-          <strong>Build</strong><span class="small muted">Something to do every day</span>
+          <strong>{{ t('common.build') }}</strong><span class="small muted">{{ t('habitForm.buildHint') }}</span>
         </label>
         <label class="kind__option kind__option--break" :class="{ 'is-on': form.type === 'break' }">
           <input v-model="form.type" type="radio" value="break" class="sr-only" />
-          <strong>Break</strong><span class="small muted">Something to stop doing</span>
+          <strong>{{ t('common.break') }}</strong><span class="small muted">{{ t('habitForm.breakHint') }}</span>
         </label>
       </div>
-      <p class="field__hint">This can't change later — it decides what every logged day means.</p>
+      <p class="field__hint">{{ t('habitForm.kindLocked') }}</p>
     </fieldset>
 
-    <FormField id="habit-name" label="Name" :error="errors.name" v-slot="{ describedby, invalid }">
+    <FormField id="habit-name" :label="t('habitForm.name')" :error="errors.name" v-slot="{ describedby, invalid }">
       <input id="habit-name" v-model="form.name" class="input" maxlength="120" required
-        :placeholder="form.type === 'build' ? 'e.g. Meditate' : 'e.g. Doomscrolling'"
+        :placeholder="form.type === 'build' ? t('habitForm.namePlaceholderBuild') : t('habitForm.namePlaceholderBreak')"
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
-    <FormField id="habit-desc" label="Why it matters (optional)" :error="errors.description" v-slot="{ describedby, invalid }">
+    <FormField id="habit-desc" :label="t('habitForm.why')" :error="errors.description" v-slot="{ describedby, invalid }">
       <textarea id="habit-desc" v-model="form.description" class="textarea" maxlength="500"
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
     <div class="field">
-      <span class="field__label">Icon</span>
-      <div class="picker" role="radiogroup" aria-label="Icon">
+      <span class="field__label">{{ t('habitForm.icon') }}</span>
+      <div class="picker" role="radiogroup" :aria-label="t('habitForm.icon')">
         <button v-for="i in ICONS[form.type]" :key="i" type="button" class="picker__item" role="radio"
           :aria-checked="form.icon === i" @click="form.icon = form.icon === i ? '' : i">{{ i }}</button>
       </div>
     </div>
 
     <div class="field">
-      <span class="field__label">Color</span>
-      <div class="picker" role="radiogroup" aria-label="Color">
+      <span class="field__label">{{ t('habitForm.color') }}</span>
+      <div class="picker" role="radiogroup" :aria-label="t('habitForm.color')">
         <button v-for="c in COLORS" :key="c" type="button" class="picker__swatch" role="radio"
           :aria-checked="form.color === c" :aria-label="c" :style="{ background: c }" @click="form.color = c" />
       </div>
@@ -81,10 +83,10 @@ function onSubmit() {
     </div>
 
     <div class="row">
-      <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="btn" @click="emit('cancel')">{{ t('common.cancel') }}</button>
       <span class="spacer" />
       <button type="submit" class="btn btn--primary" :disabled="busy || !form.name.trim()">
-        {{ habit ? 'Save changes' : 'Create habit' }}
+        {{ habit ? t('habitForm.save') : t('habitForm.create') }}
       </button>
     </div>
   </form>

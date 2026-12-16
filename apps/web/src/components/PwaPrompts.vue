@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import { useOnline } from '@/composables/useOnline';
 import AppIcon from './AppIcon.vue';
@@ -19,6 +20,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = 'habit-shaper.install-dismissed';
 const online = useOnline();
+const { t } = useI18n();
 const installEvent = ref<BeforeInstallPromptEvent | null>(null);
 const showIosHint = ref(false);
 
@@ -75,30 +77,33 @@ onBeforeUnmount(() => window.removeEventListener('beforeinstallprompt', onBefore
 <template>
   <div v-if="!online" class="offline" role="status">
     <AppIcon name="offline" :size="16" />
-    Offline — showing your last synced data. Check-ins need a connection.
+    {{ t('pwa.offline') }}
   </div>
 
   <div v-if="needRefresh" class="banner" role="alert">
-    <span>A new version is ready.</span>
-    <button type="button" class="btn btn--primary" @click="updateServiceWorker(true)">Reload</button>
-    <button type="button" class="btn btn--ghost" @click="needRefresh = false">Later</button>
+    <span>{{ t('pwa.updateReady') }}</span>
+    <button type="button" class="btn btn--primary" @click="updateServiceWorker(true)">{{ t('pwa.reload') }}</button>
+    <button type="button" class="btn btn--ghost" @click="needRefresh = false">{{ t('pwa.later') }}</button>
   </div>
   <div v-else-if="installEvent" class="banner">
     <img src="/icons/icon-192.png" alt="" width="36" height="36" />
-    <span><strong>Install Habit Shaper</strong><br /><span class="small muted">Check in from your home screen.</span></span>
-    <button type="button" class="btn btn--primary" @click="install">Install</button>
-    <button type="button" class="btn btn--ghost btn--icon" aria-label="Dismiss" @click="dismissInstall">
+    <span><strong>{{ t('pwa.installTitle') }}</strong><br /><span class="small muted">{{ t('pwa.installBody') }}</span></span>
+    <button type="button" class="btn btn--primary" @click="install">{{ t('pwa.install') }}</button>
+    <button type="button" class="btn btn--ghost btn--icon" :aria-label="t('pwa.dismiss')" @click="dismissInstall">
       <AppIcon name="close" />
     </button>
   </div>
   <div v-else-if="showIosHint" class="banner">
     <img src="/icons/icon-192.png" alt="" width="36" height="36" />
-    <span class="small">Install: tap <strong>Share</strong> then <strong>Add to Home Screen</strong>.</span>
-    <button type="button" class="btn btn--ghost btn--icon" aria-label="Dismiss" @click="dismissInstall">
+    <i18n-t keypath="pwa.iosHint" tag="span" class="small">
+      <template #share><strong>{{ t('pwa.iosShare') }}</strong></template>
+      <template #add><strong>{{ t('pwa.iosAdd') }}</strong></template>
+    </i18n-t>
+    <button type="button" class="btn btn--ghost btn--icon" :aria-label="t('pwa.dismiss')" @click="dismissInstall">
       <AppIcon name="close" />
     </button>
   </div>
-  <div v-else-if="offlineReady" class="banner" role="status">Ready to work offline.</div>
+  <div v-else-if="offlineReady" class="banner" role="status">{{ t('pwa.offlineReady') }}</div>
 </template>
 
 <style scoped>

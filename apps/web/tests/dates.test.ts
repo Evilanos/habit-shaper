@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysBetween, localToday, relativeDay, shiftDays, shortDate, startOfWeek, weekday } from '@/lib/dates';
+import { daysBetween, localToday, shiftDays, shortDate, startOfWeek, weekday, weekdayLabel } from '@/lib/dates';
 import { buildWeeks, isEditable } from '@/lib/weeks';
 
 describe('dates', () => {
@@ -25,11 +25,12 @@ describe('dates', () => {
     expect(startOfWeek('2026-12-17')).toBe('2026-12-14');
   });
 
-  it('formats relative and short dates', () => {
-    expect(relativeDay('2026-06-10', '2026-06-10')).toBe('today');
-    expect(relativeDay('2026-06-09', '2026-06-10')).toBe('yesterday');
-    expect(relativeDay('2026-06-07', '2026-06-10')).toBe('3 days ago');
+  it('formats short dates and weekdays in the requested language', () => {
     expect(shortDate('2025-12-01', '2026-06-10')).toBe('1 Dec 2025');
+    expect(shortDate('2026-12-01', '2026-06-10')).toBe('1 Dec');
+    expect(shortDate('2026-12-01', undefined, 'id')).toBe('1 Des');
+    expect(weekdayLabel('2026-12-14')).toBe('Mon');
+    expect(weekdayLabel('2026-12-14', 'id')).toBe('Sen');
   });
 });
 

@@ -4,7 +4,7 @@ import { messageOf } from '@/api/client';
 import { insightsApi } from '@/api/endpoints';
 import type { InsightDay, Insights } from '@/api/types';
 import { useToday } from '@/composables/useToday';
-import { pluralDays, shortDate, weekdayLabel } from '@/lib/dates';
+import { useFormat } from '@/i18n/useFormat';
 
 const RANGES = [7, 30, 90] as const;
 
@@ -16,6 +16,7 @@ const error = ref<string | null>(null);
 /** The bar being inspected; tap-friendly, so it works without hover on phones. */
 const focused = ref<InsightDay | null>(null);
 const showTable = ref(false);
+const { t, days: dayCount, date, weekday, percent } = useFormat();
 
 async function load() {
   loading.value = true;
@@ -31,6 +32,7 @@ async function load() {
 }
 watch([days, today], load, { immediate: true });
 
+/** For CSS widths only; displayed numbers go through percent(). */
 const pct = (r: number) => `${Math.round(r * 100)}%`;
 
 // Chart geometry: one bar per day, thin with a 2px gap, rounded data-end.
@@ -52,8 +54,10 @@ const chart = computed(() => {
 const detail = computed(() => {
   const d = focused.value ?? data.value?.days.at(-1);
   if (!d) return '';
-  const when = `${weekdayLabel(d.date)} ${shortDate(d.date, today.value)}`;
-  return d.tracked ? `${when}: ${d.done} of ${d.tracked} on track (${pct(d.rate)})` : `${when}: no habits yet`;
+  const when = `${weekday(d.date)} ${date(d.date, today.value)}`;
+  return d.tracked
+    ? t('insights.dayDetail', { when, done: d.done, tracked: d.tracked, rate: percent(d.rate) })
+    : t('insights.dayNoHabits', { when });
 });
 
 const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) => b.rate - a.rate));
@@ -62,12 +66,12 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
 <template>
   <section class="insights">
     <header>
-      <h1>Insights</h1>
-      <p class="muted small">How the last {{ pluralDays(days) }} actually went.</p>
+      <h1>{{ t('insights.title') }}</h1>
+      <p class="muted small">{{ t('insights.subtitle', { days: dayCount(days) }) }}</p>
     </header>
 
-    <div class="segmented" role="group" aria-label="Time range">
-      <button v-for="r in RANGES" :key="r" type="button" :aria-pressed="days === r" @click="days = r">{{ r }} days</button>
+    <div class="segmented" role="group" :aria-label="t('insights.range')">
+      <button v-for="r in RANGES" :key="r" type="button" :aria-pressed="days === r" @click="days = r">{{ t('insights.rangeOption', { n: r }) }}</button>
     </div>
 
     <p v-if="error && !data" class="alert" role="alert">{{ error }}</p>
@@ -75,37 +79,37 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
 
     <template v-else-if="data">
       <div v-if="!data.activeHabits" class="card empty">
-        <p class="muted">Insights appear once you have a habit or two to track.</p>
+        <p class="muted">{{ t('insights.empty') }}</p>
       </div>
 
       <template v-else>
         <div class="kpis">
           <div class="card kpi">
-            <span class="kpi__value">{{ pct(data.overallRate) }}</span>
-            <span class="kpi__label">Days on track</span>
+            <span class="kpi__value">{{ percent(data.overallRate) }}</span>
+            <span class="kpi__label">{{ t('insights.onTrack') }}</span>
           </div>
           <div class="card kpi">
             <span class="kpi__value">{{ data.perfectDays }}</span>
-            <span class="kpi__label">Perfect days</span>
+            <span class="kpi__label">{{ t('insights.perfect') }}</span>
           </div>
           <div class="card kpi">
             <span class="kpi__value">{{ data.bestStreak }}</span>
-            <span class="kpi__label">Best run{{ data.bestStreakFor ? ` · ${data.bestStreakFor}` : '' }}</span>
+            <span class="kpi__label">{{ t('insights.bestRun') }}{{ data.bestStreakFor ? ` · ${data.bestStreakFor}` : '' }}</span>
           </div>
         </div>
 
         <section class="card stack" aria-labelledby="daily-title">
           <div class="row">
-            <h2 id="daily-title">Daily completion</h2>
+            <h2 id="daily-title">{{ t('insights.daily') }}</h2>
             <span class="spacer" />
             <button type="button" class="btn btn--ghost small" @click="showTable = !showTable">
-              {{ showTable ? 'Show chart' : 'Show table' }}
+              {{ showTable ? t('insights.showChart') : t('insights.showTable') }}
             </button>
           </div>
           <p class="small muted" aria-live="polite">{{ detail }}</p>
 
           <svg v-if="!showTable" class="chart" :viewBox="`0 -4 ${chart.width} ${CHART_H + 8}`" preserveAspectRatio="none"
-            role="img" :aria-label="`Share of habits on track each day, ${shortDate(data.from)} to ${shortDate(data.to)}`">
+            role="img" :aria-label="t('insights.chartLabel', { from: date(data.from), to: date(data.to) })">
             <line v-for="g in [0, 0.5, 1]" :key="g" x1="0" :x2="chart.width" :y1="CHART_H - g * CHART_H" :y2="CHART_H - g * CHART_H" class="chart__grid" />
             <g v-for="b in chart.bars" :key="b.day.date">
               <!-- Hit target is the full column, larger than the bar itself. -->
@@ -116,17 +120,17 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
             </g>
           </svg>
           <div v-if="!showTable" class="axis small muted">
-            <span>{{ shortDate(data.from, data.to) }}</span><span>100% = every habit on track</span><span>Today</span>
+            <span>{{ date(data.from, data.to) }}</span><span>{{ t('insights.axisNote') }}</span><span>{{ t('insights.axisToday') }}</span>
           </div>
 
           <div v-else class="table-wrap">
             <table>
-              <thead><tr><th scope="col">Day</th><th scope="col">On track</th><th scope="col">Rate</th></tr></thead>
+              <thead><tr><th scope="col">{{ t('insights.colDay') }}</th><th scope="col">{{ t('insights.colOnTrack') }}</th><th scope="col">{{ t('insights.colRate') }}</th></tr></thead>
               <tbody>
                 <tr v-for="d in [...data.days].reverse()" :key="d.date">
-                  <td>{{ weekdayLabel(d.date) }} {{ shortDate(d.date, data.to) }}</td>
+                  <td>{{ weekday(d.date) }} {{ date(d.date, data.to) }}</td>
                   <td>{{ d.done }} / {{ d.tracked }}</td>
-                  <td>{{ d.tracked ? pct(d.rate) : '—' }}</td>
+                  <td>{{ d.tracked ? percent(d.rate) : '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -134,7 +138,7 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
         </section>
 
         <section class="card stack" aria-labelledby="per-habit">
-          <h2 id="per-habit">By habit</h2>
+          <h2 id="per-habit">{{ t('insights.byHabit') }}</h2>
           <ul class="habits">
             <li v-for="h in sortedHabits" :key="h.habitId">
               <RouterLink :to="{ name: 'habit', params: { id: h.habitId } }" class="habits__row">
@@ -142,11 +146,14 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
                   {{ h.icon || (h.type === 'build' ? '🌱' : '✋') }}
                 </span>
                 <span class="habits__main">
-                  <span class="row"><strong>{{ h.name }}</strong><span class="spacer" /><span>{{ pct(h.rate) }}</span></span>
+                  <span class="row"><strong>{{ h.name }}</strong><span class="spacer" /><span>{{ percent(h.rate) }}</span></span>
                   <span class="meter"><span class="meter__fill" :style="{ width: pct(h.rate) }" /></span>
                   <span class="small muted">
-                    {{ h.doneDays }} of {{ pluralDays(h.trackedDays) }} {{ h.type === 'build' ? 'done' : 'clean' }}
-                    · streak {{ h.currentStreak }} · best {{ h.longestStreak }}
+                    {{ t('insights.habitLine', {
+                      done: h.doneDays, days: dayCount(h.trackedDays),
+                      verb: h.type === 'build' ? t('detail.done') : t('detail.clean'),
+                      streak: h.currentStreak, best: h.longestStreak,
+                    }) }}
                   </span>
                 </span>
               </RouterLink>

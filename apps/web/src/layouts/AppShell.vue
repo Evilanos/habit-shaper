@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import type { IconName } from '@/components/icons';
 
+const { t } = useI18n();
 const tabs: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: 'Today', icon: 'today' },
-  { to: '/goals', label: 'Goals', icon: 'goals' },
-  { to: '/insights', label: 'Insights', icon: 'insights' },
-  { to: '/profile', label: 'Profile', icon: 'profile' },
+  { to: '/', label: 'nav.today', icon: 'today' },
+  { to: '/goals', label: 'nav.goals', icon: 'goals' },
+  { to: '/insights', label: 'nav.insights', icon: 'insights' },
+  { to: '/profile', label: 'nav.profile', icon: 'profile' },
 ];
 
 const route = useRoute();
@@ -29,7 +31,7 @@ function isActive(to: string): boolean {
     </main>
 
     <!-- Bottom tab bar on phones, a left rail on wide screens: the native pattern for each. -->
-    <nav class="tabbar" aria-label="Main">
+    <nav class="tabbar" :aria-label="t('nav.main')">
       <div class="tabbar__brand">
         <img src="/favicon.svg" alt="" width="28" height="28" />
         <span>Habit Shaper</span>
@@ -43,7 +45,7 @@ function isActive(to: string): boolean {
         :aria-current="isActive(tab.to) ? 'page' : undefined"
       >
         <AppIcon :name="tab.icon" />
-        <span>{{ tab.label }}</span>
+        <span>{{ t(tab.label) }}</span>
       </RouterLink>
     </nav>
   </div>
