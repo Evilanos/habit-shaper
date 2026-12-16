@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/habitshaper/api/internal/domain"
 	"github.com/habitshaper/api/internal/platform/security"
 	"github.com/habitshaper/api/internal/repository/memory"
 	"github.com/habitshaper/api/internal/service"
@@ -249,32 +251,73 @@ func TestOwnershipIsNotFoundNotForbidden(t *testing.T) {
 	}
 }
 
-func TestGoalAutoAchievesAndStaysAchieved(t *testing.T) {
+func firstGoal(r resp) map[string]any { return r.body["goals"].([]any)[0].(map[string]any) }
+
+func TestGoalAchievementIsDerivedAndReadsNeverWrite(t *testing.T) {
 	h := newHarness(t)
 	token := h.register("a@example.com")
 	habit := h.createHabit(token, "Run", "build")
 
 	g := h.do("POST", "/api/goals?date="+today, token, map[string]any{"habitId": habit, "title": "One day", "targetDays": 1})
-	if g.status != 201 || g.body["status"] != "active" || g.body["progressRate"].(float64) != 0 {
+	if g.status != 201 || g.body["status"] != "active" || g.body["progressRate"].(float64) != 0 || g.body["achievedOn"] != nil {
 		t.Fatalf("create goal: %d %v", g.status, g.body)
 	}
+	goalID := int64(g.body["id"].(float64))
 
 	h.do("PUT", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
-	list := h.do("GET", "/api/goals?date="+today, token, nil)
-	got := list.body["goals"].([]any)[0].(map[string]any)
-	if got["status"] != "achieved" || got["progressDays"].(float64) != 1 {
+	got := firstGoal(h.do("GET", "/api/goals?date="+today, token, nil))
+	if got["status"] != "achieved" || got["achievedOn"] != today || got["progressDays"].(float64) != 1 {
 		t.Fatalf("goal after reaching target: %v", got)
 	}
 
+	// The read derived "achieved" without storing it.
+	userID := int64(h.do("GET", "/api/auth/me", token, nil).body["id"].(float64))
+	stored, _ := h.store.Goals().Get(context.Background(), userID, goalID)
+	if stored.Status != domain.GoalActive {
+		t.Fatalf("GET /goals wrote status %q to the store", stored.Status)
+	}
+
+	// Un-marking corrects the record: the day never happened, so neither did
+	// the achievement.
 	h.do("DELETE", "/api/habits/"+id(habit)+"/logs/"+today+"?date="+today, token, nil)
-	active := h.do("GET", "/api/goals?status=active&date="+today, token, nil)
-	if n := len(active.body["goals"].([]any)); n != 0 {
-		t.Fatalf("an achieved goal was retracted by un-marking a day")
+	if got := firstGoal(h.do("GET", "/api/goals?date="+today, token, nil)); got["status"] != "active" {
+		t.Fatalf("goal after un-marking the only day: %v", got)
+	}
+
+	set := h.do("PATCH", "/api/goals/"+id(goalID)+"?date="+today, token, map[string]any{"status": "achieved"})
+	if set.status != 400 || set.field("status") == "" {
+		t.Fatalf("a client declared a goal achieved: %d %v", set.status, set.body)
 	}
 
 	bad := h.do("POST", "/api/goals?date="+today, token, map[string]any{"habitId": habit, "title": "", "targetDays": 0, "targetDate": "2026-01-01"})
 	if bad.status != 400 || bad.field("title") == "" || bad.field("targetDays") == "" || bad.field("targetDate") == "" {
 		t.Fatalf("goal validation: %v", bad.body)
+	}
+}
+
+func TestBreakGoalStaysAchievedAfterASlip(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+	userID := int64(h.do("GET", "/api/auth/me", token, nil).body["id"].(float64))
+
+	// A break habit five clean days old; the API only creates habits "today",
+	// so the history is put in place through the store.
+	habit, err := h.store.Habits().Create(context.Background(), domain.Habit{
+		UserID: userID, Name: "Smoking", Type: domain.HabitBreak, CreatedOn: domain.MustParseDate("2026-06-05"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g := h.do("POST", "/api/goals?date="+today, token, map[string]any{"habitId": habit.ID, "title": "Three clean days", "targetDays": 3})
+	if g.status != 201 || g.body["status"] != "achieved" {
+		t.Fatalf("five clean days should meet a three-day target at once: %v", g.body)
+	}
+
+	h.do("PUT", "/api/habits/"+id(habit.ID)+"/logs/"+today+"?date="+today, token, nil)
+	got := firstGoal(h.do("GET", "/api/goals?date="+today, token, nil))
+	if got["status"] != "achieved" || got["progressDays"].(float64) != 0 || got["progressRate"].(float64) != 1 {
+		t.Fatalf("a slip retracted an achieved goal: %v", got)
 	}
 }
 

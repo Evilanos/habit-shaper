@@ -68,8 +68,13 @@ export interface Goal {
   targetDays: number | null;
   targetDate: IsoDate | null;
   status: GoalStatus;
+  /** The linked habit's current streak. */
   progressDays: number;
+  /** 1 once achieved, even after the streak has since ended. */
   progressRate: number | null;
+  /** First day the target was reached since the goal was set; derived from history. */
+  achievedOn: IsoDate | null;
+  createdOn: IsoDate;
   createdAt: string;
 }
 
@@ -128,4 +133,5 @@ export interface GoalInput {
   targetDate: IsoDate | null;
 }
 
-export type GoalPatch = Partial<Omit<GoalInput, 'habitId'>> & { status?: GoalStatus };
+/** `achieved` is reached, never set: only active/abandoned are accepted. */
+export type GoalPatch = Partial<Omit<GoalInput, 'habitId'>> & { status?: Exclude<GoalStatus, 'achieved'> };

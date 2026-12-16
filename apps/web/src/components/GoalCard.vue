@@ -35,7 +35,11 @@ const deadline = computed(() => {
       <div class="meter" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="`${goal.title} progress`">
         <span class="meter__fill" :style="{ width: `${percent}%` }" />
       </div>
-      <p class="small">
+      <p v-if="goal.achievedOn" class="small">
+        <AppIcon name="trophy" :size="14" /> Reached on <strong>{{ shortDate(goal.achievedOn, today) }}</strong>
+        <span class="muted"> · current streak {{ pluralDays(goal.progressDays) }}</span>
+      </p>
+      <p v-else class="small">
         <strong>{{ goal.progressDays }}</strong> / {{ goal.targetDays }} days
         <span v-if="goal.status === 'active' && remaining" class="muted"> · {{ pluralDays(remaining) }} to go</span>
       </p>

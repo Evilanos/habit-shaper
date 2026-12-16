@@ -36,8 +36,15 @@ const (
 	GoalAbandoned GoalStatus = "abandoned"
 )
 
+// Valid reports whether s is a status a goal can be shown with, e.g. in a filter.
 func (s GoalStatus) Valid() bool {
 	return s == GoalActive || s == GoalAchieved || s == GoalAbandoned
+}
+
+// Settable reports whether a user may set s directly. Achieved is reached,
+// not declared.
+func (s GoalStatus) Settable() bool {
+	return s == GoalActive || s == GoalAbandoned
 }
 
 type User struct {
@@ -84,8 +91,13 @@ type Goal struct {
 	Description *string
 	TargetDays  *int
 	TargetDate  *Date
-	Status      GoalStatus
-	CreatedAt   time.Time
+	// Status is the user's intent: active or abandoned. Achieved is never
+	// stored; it is derived from the habit's history (see GoalProgress).
+	Status    GoalStatus
+	CreatedAt time.Time
+	// CreatedOn is the user's local day the goal was set. Only streaks reached
+	// on or after it count toward achievement.
+	CreatedOn Date
 	// Joined from the linked habit; a goal has no build/break nature of its own.
 	HabitName      string
 	HabitType      HabitType

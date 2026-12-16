@@ -18,27 +18,30 @@ func NewGoalRepo(db *pgxpool.Pool) *GoalRepo { return &GoalRepo{db: db} }
 // The habit is joined on both id and owner, so a goal can never surface a
 // habit belonging to someone else even if a row were somehow mislinked.
 const goalSelect = `SELECT g.id, g.user_id, g.habit_id, g.title, g.description, g.target_days,
-	g.target_date, g.status, g.created_at, h.name, h.type, h.created_on
+	g.target_date, g.status, g.created_at, g.created_on, h.name, h.type, h.created_on
 	FROM goals g JOIN habits h ON h.id = g.habit_id AND h.user_id = g.user_id`
 
 func scanGoal(row rowScanner) (domain.Goal, error) {
 	var (
 		g          domain.Goal
 		targetDate *time.Time
+		goalOn     time.Time
 		habitOn    time.Time
 	)
 	err := row.Scan(&g.ID, &g.UserID, &g.HabitID, &g.Title, &g.Description, &g.TargetDays,
-		&targetDate, &g.Status, &g.CreatedAt, &g.HabitName, &g.HabitType, &habitOn)
+		&targetDate, &g.Status, &g.CreatedAt, &goalOn, &g.HabitName, &g.HabitType, &habitOn)
 	g.TargetDate = toDatePtr(targetDate)
+	g.CreatedOn = domain.DateOf(goalOn)
 	g.HabitCreatedOn = domain.DateOf(habitOn)
 	return g, translate(err)
 }
 
-func (r *GoalRepo) List(ctx context.Context, userID int64, status *domain.GoalStatus) ([]domain.Goal, error) {
+// List returns every goal of the user. There is no status filter here:
+// "achieved" is derived from log history, so the service filters after
+// deriving it.
+func (r *GoalRepo) List(ctx context.Context, userID int64) ([]domain.Goal, error) {
 	rows, err := r.db.Query(ctx,
-		goalSelect+` WHERE g.user_id = $1 AND ($2::goal_status IS NULL OR g.status = $2)
-		 ORDER BY CASE g.status WHEN 'active' THEN 0 WHEN 'achieved' THEN 1 ELSE 2 END, g.created_at DESC, g.id DESC`,
-		userID, status)
+		goalSelect+` WHERE g.user_id = $1 ORDER BY g.created_at DESC, g.id DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,9 +55,10 @@ func (r *GoalRepo) Get(ctx context.Context, userID, goalID int64) (domain.Goal, 
 func (r *GoalRepo) Create(ctx context.Context, g domain.Goal) (int64, error) {
 	var id int64
 	err := r.db.QueryRow(ctx,
-		`INSERT INTO goals (user_id, habit_id, title, description, target_days, target_date, status)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-		g.UserID, g.HabitID, g.Title, g.Description, g.TargetDays, dateArg(g.TargetDate), g.Status).Scan(&id)
+		`INSERT INTO goals (user_id, habit_id, title, description, target_days, target_date, status, created_on)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		g.UserID, g.HabitID, g.Title, g.Description, g.TargetDays, dateArg(g.TargetDate), g.Status,
+		g.CreatedOn.Time()).Scan(&id)
 	return id, translate(err)
 }
 

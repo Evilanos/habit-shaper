@@ -64,7 +64,7 @@ type GoalPatch struct {
 }
 
 type GoalRepository interface {
-	List(ctx context.Context, userID int64, status *domain.GoalStatus) ([]domain.Goal, error)
+	List(ctx context.Context, userID int64) ([]domain.Goal, error)
 	Get(ctx context.Context, userID, goalID int64) (domain.Goal, error)
 	Create(ctx context.Context, g domain.Goal) (int64, error)
 	Update(ctx context.Context, userID, goalID int64, patch GoalPatch) error

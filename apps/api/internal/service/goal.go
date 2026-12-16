@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 
 	"github.com/habitshaper/api/internal/domain"
 )
@@ -45,7 +46,7 @@ func (s *GoalService) List(ctx context.Context, userID int64, today domain.Date,
 	if status != nil && !status.Valid() {
 		return nil, domain.NewValidation(map[string]string{"status": "Unknown status"})
 	}
-	goals, err := s.goals.List(ctx, userID, status)
+	goals, err := s.goals.List(ctx, userID)
 	if err != nil || len(goals) == 0 {
 		return []GoalView{}, err
 	}
@@ -57,21 +58,19 @@ func (s *GoalService) List(ctx context.Context, userID int64, today domain.Date,
 	}
 	byHabit := groupLogs(logs)
 
+	// Status is filtered after deriving it, since "achieved" exists only here.
 	out := make([]GoalView, 0, len(goals))
 	for _, g := range goals {
-		v, err := s.present(ctx, userID, g, byHabit[g.HabitID], today)
-		if err != nil {
-			return nil, err
+		v := presentGoal(g, byHabit[g.HabitID], today)
+		if status == nil || v.Status == *status {
+			out = append(out, v)
 		}
-		// A goal this read just auto-achieved no longer belongs to an
-		// "active" listing, so it is dropped rather than shown mislabelled.
-		if status != nil && v.Status != *status {
-			continue
-		}
-		out = append(out, v)
 	}
+	sort.SliceStable(out, func(i, j int) bool { return statusRank[out[i].Status] < statusRank[out[j].Status] })
 	return out, nil
 }
+
+var statusRank = map[domain.GoalStatus]int{domain.GoalActive: 0, domain.GoalAchieved: 1, domain.GoalAbandoned: 2}
 
 func (s *GoalService) Get(ctx context.Context, userID, goalID int64, today domain.Date) (GoalView, error) {
 	g, err := s.goals.Get(ctx, userID, goalID)
@@ -82,7 +81,7 @@ func (s *GoalService) Get(ctx context.Context, userID, goalID int64, today domai
 	if err != nil {
 		return GoalView{}, err
 	}
-	return s.present(ctx, userID, g, logs, today)
+	return presentGoal(g, logs, today), nil
 }
 
 func (s *GoalService) Create(ctx context.Context, userID int64, in CreateGoalInput, today domain.Date) (GoalView, error) {
@@ -110,6 +109,7 @@ func (s *GoalService) Create(ctx context.Context, userID int64, in CreateGoalInp
 	id, err := s.goals.Create(ctx, domain.Goal{
 		UserID: userID, HabitID: habit.ID, Title: title, Description: desc,
 		TargetDays: in.TargetDays, TargetDate: in.TargetDate, Status: domain.GoalActive,
+		CreatedOn: today,
 	})
 	if err != nil {
 		return GoalView{}, err
@@ -137,8 +137,8 @@ func (s *GoalService) Update(ctx context.Context, userID, goalID int64, in Updat
 	if in.Description.Set {
 		patch.Description = domain.Some(optionalText("description", in.Description.Value, maxDescription, errs))
 	}
-	if in.Status.Set && !in.Status.Value.Valid() {
-		errs.add("status", "Unknown status")
+	if in.Status.Set && !in.Status.Value.Settable() {
+		errs.add("status", "A goal can be set active or abandoned; achieved is reached, not set")
 	}
 	var days *int
 	if in.TargetDays.Set {
@@ -165,22 +165,16 @@ func (s *GoalService) Delete(ctx context.Context, userID, goalID int64) error {
 	return notFoundAs(s.goals.Delete(ctx, userID, goalID), "Goal")
 }
 
-// present derives progress from the linked habit's live streak. Reaching the
-// target is an event, so it is persisted once: a relapse next week must not
-// retract a goal the user already completed. Abandoned goals are left alone.
-func (s *GoalService) present(ctx context.Context, userID int64, g domain.Goal, logs []domain.HabitLog, today domain.Date) (GoalView, error) {
-	stats := domain.ComputeStats(domain.StreakInput{
-		Type: g.HabitType, Today: today, CreatedOn: g.HabitCreatedOn, Logs: logs,
-	})
-	progress := domain.ComputeGoalProgress(stats.CurrentStreak, g.TargetDays)
-
-	if g.Status == domain.GoalActive && domain.ReachedTarget(progress.Days, g.TargetDays) {
-		if err := s.goals.Update(ctx, userID, g.ID, GoalPatch{Status: domain.Some(domain.GoalAchieved)}); err != nil {
-			return GoalView{}, err
-		}
+// presentGoal derives a goal's progress and status from its habit's history. It
+// is pure: reading goals never writes. An abandoned goal stays abandoned —
+// the user closed it deliberately — even if its target was reached.
+func presentGoal(g domain.Goal, logs []domain.HabitLog, today domain.Date) GoalView {
+	in := domain.StreakInput{Type: g.HabitType, Today: today, CreatedOn: g.HabitCreatedOn, Logs: logs}
+	progress := domain.ComputeGoalProgress(in, g.CreatedOn, g.TargetDays)
+	if g.Status == domain.GoalActive && progress.AchievedOn != nil {
 		g.Status = domain.GoalAchieved
 	}
-	return GoalView{Goal: g, Progress: progress}, nil
+	return GoalView{Goal: g, Progress: progress}
 }
 
 func checkTargets(days *int, date *domain.Date, today domain.Date, errs fieldErrors) {

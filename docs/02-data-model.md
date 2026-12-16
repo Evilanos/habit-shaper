@@ -13,7 +13,7 @@ Schema: `apps/api/internal/repository/postgres/migrations/001_init.sql`.
 | `users` | Email is stored lowercase (a `CHECK` enforces it) and is `UNIQUE`. Passwords are stored as bcrypt hashes. |
 | `habits` | `type habit_type` is `build` or `break` and cannot change. `created_on DATE` is the user's local day. `archived_at` is a soft archive, so history is kept. |
 | `habit_logs` | One row per habit per day: `UNIQUE (habit_id, log_date)`. `status` follows from the habit type and is never chosen by the client. `user_id` is denormalised so every read can be scoped without a join. |
-| `goals` | Linked to one habit, with no type of its own. `target_days`, `target_date` and a status of `active`, `achieved` or `abandoned`. |
+| `goals` | Linked to one habit, with no type of its own. Has `target_days`, `target_date`, and `created_on` (the user's local day the goal was set). `status` records intent only, `active` or `abandoned`; achieved is derived. |
 
 No row for a day carries meaning: for a build habit the day was **missed**,
 for a break habit the day was **clean**.
@@ -51,11 +51,33 @@ If `created_on` is later than the day being scored, the window falls back to
 weeklyWindowDays`. For break habits "completed" means clean. The rate is
 rounded to 4 decimals.
 
-**Goals.** `progressDays` is the linked habit's current streak, computed when
-the goal is read. `progressRate = min(1, progressDays / targetDays)`, or `null`
-when the goal has no day target. The first time the target is met, the status
-is **persisted** as `achieved`. A later relapse does not take it back. Only
-the user can set a goal to `abandoned`.
+**Goals.** Everything about a goal's progress is derived from the habit's
+logs (`internal/domain/goal_progress.go`). Nothing about it is stored, and
+reading goals never writes.
+
+- `progressDays` is the linked habit's current streak.
+- `progressRate = min(1, progressDays / targetDays)`. It is `null` when the
+  goal has no day target, and `1` once the goal is achieved.
+- `achievedOn` is the first day, on or after the goal's `created_on`, on which
+  the streak *as it stood at the start of that day* met the target. "At the
+  start of the day" means a slip logged on the very day a goal is set does not
+  erase the clean days banked before it.
+- The status shown is `abandoned` if the user abandoned the goal, otherwise
+  `achieved` if `achievedOn` is set, otherwise `active`.
+
+An achieved goal stays achieved after a later **slip**. A slip ends the
+current streak but cannot change the days before it. It does *not* stay
+achieved when the record is **corrected**, that is, when the logged day that
+reached the target is removed. That achievement never really happened.
+
+Why derive instead of storing: a break-habit goal ("21 clean days") is reached
+by time passing, so no write request exists to hang a status update on. The
+previous design wrote `achieved` during `GET /goals`, which made reads have
+side effects.
+
+The `status` column stores only the user's intent, `active` or `abandoned`,
+and a `CHECK` constraint enforces it. A client cannot `PATCH` a goal to
+`achieved`.
 
 **Insights.** Each day in the range counts only the habits that existed on
 that day (`created_on ≤ day`). A day is "perfect" when every tracked habit was

@@ -125,19 +125,78 @@ func TestRateIsRounded(t *testing.T) {
 	}
 }
 
-func TestGoalProgress(t *testing.T) {
-	target := 10
-	p := ComputeGoalProgress(4, &target)
-	if p.Rate == nil || *p.Rate != 0.4 {
-		t.Fatalf("rate = %v", p.Rate)
+func intp(n int) *int { return &n }
+
+func TestGoalProgressRate(t *testing.T) {
+	in := StreakInput{Type: HabitBuild, Today: d("2026-06-10"), CreatedOn: d("2026-06-01"),
+		Logs: logs(LogCompleted, "2026-06-07", "2026-06-08", "2026-06-09", "2026-06-10")}
+
+	p := ComputeGoalProgress(in, d("2026-06-01"), intp(10))
+	if p.Days != 4 || p.Rate == nil || *p.Rate != 0.4 || p.AchievedOn != nil {
+		t.Fatalf("4 of 10: %+v", p)
 	}
-	if over := ComputeGoalProgress(25, &target); *over.Rate != 1 {
-		t.Fatalf("rate is not capped at 1")
-	}
-	if ComputeGoalProgress(4, nil).Rate != nil {
+	if ComputeGoalProgress(in, d("2026-06-01"), nil).Rate != nil {
 		t.Fatalf("a goal without a target got a rate")
 	}
-	if !ReachedTarget(10, &target) || ReachedTarget(9, &target) || ReachedTarget(99, nil) {
-		t.Fatalf("ReachedTarget is wrong")
-	}
+}
+
+func TestGoalAchievementIsDerivedFromHistory(t *testing.T) {
+	setOn := d("2026-06-01")
+
+	t.Run("build: reached on the day the run hit the target", func(t *testing.T) {
+		in := StreakInput{Type: HabitBuild, Today: d("2026-06-10"), CreatedOn: d("2026-05-01"),
+			Logs: logs(LogCompleted, "2026-06-02", "2026-06-03", "2026-06-04")}
+		p := ComputeGoalProgress(in, setOn, intp(3))
+		if p.AchievedOn == nil || p.AchievedOn.String() != "2026-06-04" {
+			t.Fatalf("achievedOn = %v, want 2026-06-04", p.AchievedOn)
+		}
+		// The run has since ended, but the goal stays reached and shows complete.
+		if p.Days != 0 || *p.Rate != 1 {
+			t.Fatalf("after the run ended: %+v", p)
+		}
+	})
+
+	t.Run("build: a run that never reached the target", func(t *testing.T) {
+		in := StreakInput{Type: HabitBuild, Today: d("2026-06-10"), CreatedOn: d("2026-05-01"),
+			Logs: logs(LogCompleted, "2026-06-02", "2026-06-03", "2026-06-05")}
+		if p := ComputeGoalProgress(in, setOn, intp(3)); p.AchievedOn != nil {
+			t.Fatalf("achieved without three days in a row: %v", p.AchievedOn)
+		}
+	})
+
+	t.Run("build: a streak already running when the goal was set counts", func(t *testing.T) {
+		in := StreakInput{Type: HabitBuild, Today: d("2026-06-01"), CreatedOn: d("2026-05-01"),
+			Logs: logs(LogCompleted, "2026-05-29", "2026-05-30", "2026-05-31")}
+		// Today unchecked: yesterday's run of 3 is still alive and meets the target.
+		if p := ComputeGoalProgress(in, setOn, intp(3)); p.AchievedOn == nil || p.AchievedOn.String() != "2026-06-01" {
+			t.Fatalf("achievedOn = %v", p.AchievedOn)
+		}
+	})
+
+	t.Run("break: reached by time passing, kept after a relapse", func(t *testing.T) {
+		in := StreakInput{Type: HabitBreak, Today: d("2026-06-10"), CreatedOn: d("2026-06-01"),
+			Logs: logs(LogRelapsed, "2026-06-09")}
+		p := ComputeGoalProgress(in, setOn, intp(5))
+		if p.AchievedOn == nil || p.AchievedOn.String() != "2026-06-06" || p.Days != 1 {
+			t.Fatalf("break goal: %+v (achievedOn %v)", p, p.AchievedOn)
+		}
+	})
+
+	t.Run("break: a relapse on the day the goal is set keeps the banked days", func(t *testing.T) {
+		in := StreakInput{Type: HabitBreak, Today: d("2026-06-10"), CreatedOn: d("2026-06-01"),
+			Logs: logs(LogRelapsed, "2026-06-10")}
+		p := ComputeGoalProgress(in, d("2026-06-10"), intp(5))
+		if p.AchievedOn == nil || p.AchievedOn.String() != "2026-06-10" {
+			t.Fatalf("nine clean days were banked before today's slip: %v", p.AchievedOn)
+		}
+	})
+
+	t.Run("days before the goal was set do not count", func(t *testing.T) {
+		in := StreakInput{Type: HabitBreak, Today: d("2026-06-10"), CreatedOn: d("2026-05-01"),
+			Logs: logs(LogRelapsed, "2026-06-01", "2026-06-09")}
+		// 31 clean days in May ended before the goal existed; since then the best is 8.
+		if p := ComputeGoalProgress(in, d("2026-06-02"), intp(10)); p.AchievedOn != nil {
+			t.Fatalf("credited a run that ended before the goal was set: %v", p.AchievedOn)
+		}
+	})
 }

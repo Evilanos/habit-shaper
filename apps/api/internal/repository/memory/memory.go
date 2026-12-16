@@ -302,13 +302,13 @@ func (r *goals) withHabit(g domain.Goal) domain.Goal {
 	return g
 }
 
-func (r *goals) List(_ context.Context, userID int64, status *domain.GoalStatus) ([]domain.Goal, error) {
+func (r *goals) List(_ context.Context, userID int64) ([]domain.Goal, error) {
 	s := (*Store)(r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []domain.Goal
 	for _, g := range s.goals {
-		if g.UserID == userID && (status == nil || g.Status == *status) {
+		if g.UserID == userID {
 			out = append(out, r.withHabit(g))
 		}
 	}

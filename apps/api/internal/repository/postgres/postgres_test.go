@@ -142,7 +142,7 @@ func TestDeletingAUserCascades(t *testing.T) {
 	if _, err := r.logs.Upsert(ctx, u.ID, domain.HabitLog{HabitID: h.ID, Date: domain.MustParseDate("2026-06-02"), Status: domain.LogCompleted}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.goals.Create(ctx, domain.Goal{UserID: u.ID, HabitID: h.ID, Title: "g", Status: domain.GoalActive}); err != nil {
+	if _, err := r.goals.Create(ctx, domain.Goal{UserID: u.ID, HabitID: h.ID, Title: "g", Status: domain.GoalActive, CreatedOn: domain.MustParseDate("2026-06-01")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,6 +278,7 @@ func TestGoals(t *testing.T) {
 	id, err := r.goals.Create(ctx, domain.Goal{
 		UserID: owner.ID, HabitID: h.ID, Title: "Three clean weeks",
 		TargetDays: &target, TargetDate: &deadline, Status: domain.GoalActive,
+		CreatedOn: domain.MustParseDate("2026-05-10"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -287,23 +288,24 @@ func TestGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.HabitName != "Habit" || g.HabitType != domain.HabitBreak || g.HabitCreatedOn.String() != "2026-05-01" ||
+		g.CreatedOn.String() != "2026-05-10" ||
 		g.TargetDate == nil || g.TargetDate.String() != "2026-07-01" || *g.TargetDays != 21 {
 		t.Fatalf("goal with joined habit: %+v", g)
 	}
 
 	if err := r.goals.Update(ctx, owner.ID, id, service.GoalPatch{
-		Status: domain.Some(domain.GoalAchieved), TargetDate: domain.Some[*domain.Date](nil),
+		Status: domain.Some(domain.GoalAbandoned), TargetDate: domain.Some[*domain.Date](nil),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	active := domain.GoalActive
-	achieved := domain.GoalAchieved
-	if list, _ := r.goals.List(ctx, owner.ID, &active); len(list) != 0 {
-		t.Fatalf("status filter returned %d active goals", len(list))
+	list, err := r.goals.List(ctx, owner.ID)
+	if err != nil || len(list) != 1 || list[0].Status != domain.GoalAbandoned || list[0].TargetDate != nil {
+		t.Fatalf("list after update: %+v %v", list, err)
 	}
-	list, err := r.goals.List(ctx, owner.ID, &achieved)
-	if err != nil || len(list) != 1 || list[0].TargetDate != nil {
-		t.Fatalf("achieved list: %+v %v", list, err)
+
+	// Achieved is derived, never stored; the schema refuses it outright.
+	if err := r.goals.Update(ctx, owner.ID, id, service.GoalPatch{Status: domain.Some(domain.GoalAchieved)}); err == nil {
+		t.Fatalf("the database accepted a stored 'achieved' status")
 	}
 
 	if _, err := r.goals.Get(ctx, other.ID, id); !errors.Is(err, domain.ErrNotFound) {

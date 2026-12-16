@@ -58,7 +58,7 @@ async function submit(input: GoalInput) {
   }
 }
 
-async function setStatus(goal: Goal, status: Goal['status']) {
+async function setStatus(goal: Goal, status: 'active' | 'abandoned') {
   try {
     await goals.update(goal.id, { status });
   } catch (e) {

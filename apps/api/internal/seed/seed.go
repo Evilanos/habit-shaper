@@ -40,6 +40,7 @@ type demoGoal struct {
 	habit, title string
 	targetDays   int
 	deadlineIn   int // days from today; 0 = none
+	setDaysAgo   int // when the goal was set
 }
 
 // Demo is idempotent: it does nothing when the demo account already exists.
@@ -104,10 +105,13 @@ func Demo(ctx context.Context, d Deps) error {
 	}
 
 	goals := []demoGoal{
-		{"Meditate", "Meditate 30 days straight", 30, 0},
-		{"Read 20 pages", "Two weeks of reading", 14, 21},
-		{"Doomscrolling", "Three clean weeks", 21, 0},
-		{"Smoking", "Smoke-free month", 30, 45},
+		{"Meditate", "Meditate 30 days straight", 30, 0, 20},
+		{"Read 20 pages", "Two weeks of reading", 14, 21, 10},
+		{"Doomscrolling", "Three clean weeks", 21, 0, 30},
+		{"Smoking", "Smoke-free month", 30, 45, 5},
+		// Already met by the run going when the goal was set, so it shows as
+		// achieved with an achievedOn date.
+		{"Morning run", "Three mornings in a row", 3, 0, 20},
 	}
 	for _, g := range goals {
 		target := g.targetDays
@@ -118,7 +122,7 @@ func Demo(ctx context.Context, d Deps) error {
 		}
 		if _, err := d.Goals.Create(ctx, domain.Goal{
 			UserID: user.ID, HabitID: ids[g.habit], Title: g.title, TargetDays: &target,
-			TargetDate: deadline, Status: domain.GoalActive,
+			TargetDate: deadline, Status: domain.GoalActive, CreatedOn: today.AddDays(-g.setDaysAgo),
 		}); err != nil {
 			return err
 		}

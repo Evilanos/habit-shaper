@@ -57,6 +57,8 @@ type goalDTO struct {
 	Status       domain.GoalStatus `json:"status"`
 	ProgressDays int               `json:"progressDays"`
 	ProgressRate *float64          `json:"progressRate"`
+	AchievedOn   *domain.Date      `json:"achievedOn"`
+	CreatedOn    domain.Date       `json:"createdOn"`
 	CreatedAt    time.Time         `json:"createdAt"`
 }
 
@@ -121,7 +123,8 @@ func toGoal(v service.GoalView) goalDTO {
 	return goalDTO{
 		ID: v.ID, HabitID: v.HabitID, HabitName: v.HabitName, HabitType: v.HabitType,
 		Title: v.Title, Description: v.Description, TargetDays: v.TargetDays, TargetDate: v.TargetDate,
-		Status: v.Status, ProgressDays: v.Progress.Days, ProgressRate: v.Progress.Rate, CreatedAt: v.CreatedAt,
+		Status: v.Status, ProgressDays: v.Progress.Days, ProgressRate: v.Progress.Rate,
+		AchievedOn: v.Progress.AchievedOn, CreatedOn: v.CreatedOn, CreatedAt: v.CreatedAt,
 	}
 }
 

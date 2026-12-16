@@ -58,6 +58,11 @@ On the log routes, `:day` is the day being marked and `?date` is the user's
 today, which the returned `stats` are computed against. Backfilling last
 Tuesday therefore still returns today's streak.
 
+**Goals.** A `Goal` carries the derived fields `progressDays`, `progressRate`
+and `achievedOn`, plus `createdOn`. `GET /api/goals?status=achieved` filters
+on the derived status. In a `PATCH`, `status` accepts only `active` or
+`abandoned`; sending `achieved` returns 400 with `fields.status`.
+
 **PATCH semantics.** A field that is absent is left unchanged. A field sent as
 `null` clears the value.
 
