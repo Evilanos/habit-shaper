@@ -28,8 +28,10 @@ export const authApi = {
     request<AuthResponse>('POST', '/auth/login', { body }),
   me: () => request<PublicUser>('GET', '/auth/me'),
   updateProfile: (body: { displayName: string | null }) => request<PublicUser>('PATCH', '/me', { body }),
+  /** Revokes every other session; the response carries this device's fresh token. */
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
-    request<void>('PUT', '/me/password', { body }),
+    request<AuthResponse>('PUT', '/me/password', { body }),
+  revokeSessions: () => request<AuthResponse>('POST', '/me/sessions/revoke'),
   deleteAccount: (password: string) => request<void>('DELETE', '/me', { body: { password } }),
 };
 

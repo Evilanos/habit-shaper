@@ -61,7 +61,19 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await authApi.updateProfile({ displayName });
   }
 
+  /** Every other device is signed out; this one switches to the fresh token. */
+  async function changePassword(currentPassword: string, newPassword: string) {
+    accept(await authApi.changePassword({ currentPassword, newPassword }));
+  }
+
+  async function signOutOtherDevices() {
+    accept(await authApi.revokeSessions());
+  }
+
   setUnauthorizedHandler(logout);
 
-  return { user, token, ready, isAuthenticated, name, login, register, logout, bootstrap, updateProfile };
+  return {
+    user, token, ready, isAuthenticated, name,
+    login, register, logout, bootstrap, updateProfile, changePassword, signOutOtherDevices,
+  };
 });

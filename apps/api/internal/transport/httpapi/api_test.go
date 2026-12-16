@@ -317,8 +317,16 @@ func TestAccountLifecycle(t *testing.T) {
 	if r := h.do("PUT", "/api/me/password", token, map[string]any{"currentPassword": "wrong", "newPassword": "newpassword1"}); r.status != 400 || r.field("currentPassword") == "" {
 		t.Fatalf("change password with wrong current: %d", r.status)
 	}
-	if r := h.do("PUT", "/api/me/password", token, map[string]any{"currentPassword": "password123", "newPassword": "newpassword1"}); r.status != 204 {
-		t.Fatalf("change password: %d %v", r.status, r.body)
+	changed := h.do("PUT", "/api/me/password", token, map[string]any{"currentPassword": "password123", "newPassword": "newpassword1"})
+	if changed.status != 200 || changed.body["token"] == nil {
+		t.Fatalf("change password: %d %v", changed.status, changed.body)
+	}
+	if r := h.do("GET", "/api/auth/me", token, nil); r.status != 401 {
+		t.Fatalf("a token issued before the password change still works: %d", r.status)
+	}
+	token = changed.body["token"].(string)
+	if r := h.do("GET", "/api/auth/me", token, nil); r.status != 200 {
+		t.Fatalf("the fresh token from the password change was rejected: %d", r.status)
 	}
 	if r := h.do("POST", "/api/auth/login", "", map[string]any{"email": "a@example.com", "password": "newpassword1"}); r.status != 200 {
 		t.Fatalf("login with new password: %d", r.status)
@@ -328,6 +336,26 @@ func TestAccountLifecycle(t *testing.T) {
 	}
 	if r := h.do("GET", "/api/auth/me", token, nil); r.status != 401 {
 		t.Fatalf("token of a deleted account still works: %d", r.status)
+	}
+}
+
+func TestSignOutEverywhere(t *testing.T) {
+	h := newHarness(t)
+	phone := h.register("a@example.com")
+	login := h.do("POST", "/api/auth/login", "", map[string]any{"email": "a@example.com", "password": "password123"})
+	laptop := login.body["token"].(string)
+
+	r := h.do("POST", "/api/me/sessions/revoke", laptop, nil)
+	if r.status != 200 {
+		t.Fatalf("revoke: %d %v", r.status, r.body)
+	}
+	for name, tok := range map[string]string{"phone": phone, "laptop's old token": laptop} {
+		if res := h.do("GET", "/api/habits", tok, nil); res.status != 401 {
+			t.Errorf("%s still works after sign-out-everywhere: %d", name, res.status)
+		}
+	}
+	if res := h.do("GET", "/api/auth/me", r.body["token"].(string), nil); res.status != 200 {
+		t.Fatalf("the device that revoked lost its own session: %d", res.status)
 	}
 }
 

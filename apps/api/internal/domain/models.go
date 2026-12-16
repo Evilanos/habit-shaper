@@ -46,6 +46,9 @@ type User struct {
 	PasswordHash string
 	DisplayName  *string
 	CreatedAt    time.Time
+	// TokenVersion is embedded in every session token. A token whose version
+	// no longer matches has been revoked.
+	TokenVersion int
 }
 
 type Habit struct {

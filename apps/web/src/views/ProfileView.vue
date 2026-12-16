@@ -18,6 +18,7 @@ const toast = useToast();
 const profileForm = useForm();
 const passwordForm = useForm();
 const deleteForm = useForm();
+const sessionsForm = useForm();
 
 const displayName = ref('');
 watchEffect(() => (displayName.value = auth.user?.displayName ?? ''));
@@ -36,13 +37,18 @@ async function saveProfile() {
 
 async function changePassword() {
   const ok = await passwordForm.submit(() =>
-    authApi.changePassword({ currentPassword: currentPassword.value, newPassword: newPassword.value }).then(() => true),
+    auth.changePassword(currentPassword.value, newPassword.value).then(() => true),
   );
   if (ok) {
     currentPassword.value = '';
     newPassword.value = '';
-    toast.show('Password changed', 'success');
+    toast.show('Password changed — other devices were signed out', 'success');
   }
+}
+
+async function signOutOthers() {
+  const ok = await sessionsForm.submit(() => auth.signOutOtherDevices().then(() => true));
+  if (ok) toast.show('Signed out on every other device', 'success');
 }
 
 async function deleteAccount() {
@@ -96,7 +102,17 @@ async function deleteAccount() {
       </FormField>
       <p v-if="passwordForm.formError.value" class="alert">{{ passwordForm.formError.value }}</p>
       <button type="submit" class="btn" :disabled="passwordForm.busy.value || !online || !currentPassword || !newPassword">Update password</button>
+      <p class="field__hint">Changing your password signs you out on every other device.</p>
     </form>
+
+    <section class="card stack" aria-labelledby="sessions-title">
+      <h2 id="sessions-title">Devices</h2>
+      <p class="small muted">Lost a phone or used a shared computer? End every session except this one.</p>
+      <p v-if="sessionsForm.formError.value" class="alert">{{ sessionsForm.formError.value }}</p>
+      <button type="button" class="btn" :disabled="sessionsForm.busy.value || !online" @click="signOutOthers">
+        Sign out other devices
+      </button>
+    </section>
 
     <div class="stack">
       <button type="button" class="btn btn--block" @click="auth.logout()">

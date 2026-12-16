@@ -89,6 +89,11 @@ binary is its own healthcheck: `api healthcheck`.
 - Passwords use bcrypt at cost 12 and are capped at 72 bytes. The cap is
   explicit because bcrypt silently ignores anything longer.
 - Tokens are JWT HS256. `alg` is pinned, and issuer and expiry are required.
+- Sessions are revocable. Each token carries the user's `token_version`, and
+  `requireAuth` compares it with the database on every request (one
+  primary-key lookup). Changing the password or choosing "sign out other
+  devices" bumps the version, which kills every older token at once without
+  a blocklist.
 - Logging in with an unknown email still computes a hash, so response timing
   does not reveal which accounts exist.
 - Login and registration are rate-limited to 10 requests per minute per IP.

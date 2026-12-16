@@ -82,6 +82,7 @@ func (a *API) Handler() http.Handler {
 			r.Get("/auth/me", a.handleMe)
 			r.Patch("/me", a.handleUpdateProfile)
 			r.Put("/me/password", a.handleChangePassword)
+			r.Post("/me/sessions/revoke", a.handleRevokeSessions)
 			r.Delete("/me", a.handleDeleteAccount)
 
 			r.Get("/habits", a.handleListHabits)

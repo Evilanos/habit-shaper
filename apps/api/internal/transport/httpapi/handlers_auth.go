@@ -87,11 +87,22 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if err := a.svc.Auth.ChangePassword(r.Context(), userID(r), service.ChangePasswordInput(req)); err != nil {
+	res, err := a.svc.Auth.ChangePassword(r.Context(), userID(r), service.ChangePasswordInput(req))
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	// Every other session is now revoked; this device gets a fresh token.
+	writeJSON(w, http.StatusOK, toAuth(res))
+}
+
+func (a *API) handleRevokeSessions(w http.ResponseWriter, r *http.Request) {
+	res, err := a.svc.Auth.RevokeOtherSessions(r.Context(), userID(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toAuth(res))
 }
 
 func (a *API) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {

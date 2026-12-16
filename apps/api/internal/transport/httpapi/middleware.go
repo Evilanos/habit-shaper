@@ -11,19 +11,23 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/habitshaper/api/internal/platform/security"
 )
 
 type ctxKey int
 
 const userIDKey ctxKey = iota
 
-// TokenVerifier turns a bearer token into the id of the user it was issued to.
+// TokenVerifier turns a bearer token into the session it was issued for.
 type TokenVerifier interface {
-	Verify(token string) (int64, error)
+	Verify(token string) (security.Session, error)
 }
 
-// requireAuth proves who is calling. It does not prove what they may read:
-// that is enforced by every repository query filtering on the user id.
+// requireAuth proves who is calling, and that their token has not been
+// revoked by a password change or "sign out everywhere". It does not prove
+// what they may read: that is enforced by every repository query filtering
+// on the user id.
 func (a *API) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
@@ -32,12 +36,18 @@ func (a *API) requireAuth(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "Please sign in", nil)
 			return
 		}
-		userID, err := a.tokens.Verify(token)
+		session, err := a.tokens.Verify(token)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "Your session has ended, please sign in again", nil)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey, userID)))
+		// One primary-key lookup per request is the price of revocable
+		// sessions without a token blocklist.
+		if err := a.svc.Auth.CheckSession(r.Context(), session.UserID, session.Version); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey, session.UserID)))
 	})
 }
 

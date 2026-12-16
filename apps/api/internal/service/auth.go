@@ -117,24 +117,50 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID int64, in Update
 	return s.users.UpdateDisplayName(ctx, userID, name)
 }
 
-func (s *AuthService) ChangePassword(ctx context.Context, userID int64, in ChangePasswordInput) error {
+// ChangePassword revokes every existing session, including ones on a lost or
+// shared device, and returns a fresh session so the caller stays signed in.
+func (s *AuthService) ChangePassword(ctx context.Context, userID int64, in ChangePasswordInput) (AuthResult, error) {
 	errs := fieldErrors{}
 	checkPassword("newPassword", in.NewPassword, errs)
 	if err := errs.err(); err != nil {
-		return err
+		return AuthResult{}, err
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return err
+		return AuthResult{}, err
 	}
 	if !s.hasher.Compare(user.PasswordHash, in.CurrentPassword) {
-		return domain.NewValidation(map[string]string{"currentPassword": "Current password is incorrect"})
+		return AuthResult{}, domain.NewValidation(map[string]string{"currentPassword": "Current password is incorrect"})
 	}
 	hash, err := s.hasher.Hash(in.NewPassword)
 	if err != nil {
-		return err
+		return AuthResult{}, err
 	}
-	return s.users.UpdatePassword(ctx, userID, hash)
+	updated, err := s.users.UpdatePassword(ctx, userID, hash)
+	if err != nil {
+		return AuthResult{}, err
+	}
+	return s.issue(updated)
+}
+
+// RevokeOtherSessions signs the user out on every device, then hands the
+// calling device a fresh session.
+func (s *AuthService) RevokeOtherSessions(ctx context.Context, userID int64) (AuthResult, error) {
+	updated, err := s.users.RevokeSessions(ctx, userID)
+	if err != nil {
+		return AuthResult{}, err
+	}
+	return s.issue(updated)
+}
+
+// CheckSession reports whether a token's version is still current. A deleted
+// account and a revoked token both end the session.
+func (s *AuthService) CheckSession(ctx context.Context, userID int64, version int) error {
+	user, err := s.users.FindByID(ctx, userID)
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && user.TokenVersion != version) {
+		return domain.NewUnauthorized("Your session has ended, please sign in again")
+	}
+	return err
 }
 
 // DeleteAccount removes the user and, by cascade, every habit, log and goal.
@@ -151,7 +177,7 @@ func (s *AuthService) DeleteAccount(ctx context.Context, userID int64, password 
 }
 
 func (s *AuthService) issue(user domain.User) (AuthResult, error) {
-	token, exp, err := s.tokens.Issue(user.ID)
+	token, exp, err := s.tokens.Issue(user.ID, user.TokenVersion)
 	if err != nil {
 		return AuthResult{}, err
 	}

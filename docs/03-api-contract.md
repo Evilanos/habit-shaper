@@ -37,7 +37,8 @@ this document together.
 | POST | `/api/auth/login` | `{email, password}` | `200 AuthResponse` |
 | GET | `/api/auth/me` | — | `200 PublicUser` |
 | PATCH | `/api/me` | `{displayName}` | `200 PublicUser` |
-| PUT | `/api/me/password` | `{currentPassword, newPassword}` | `204` |
+| PUT | `/api/me/password` | `{currentPassword, newPassword}` | `200 AuthResponse`. Revokes every other session; this device gets the fresh token. |
+| POST | `/api/me/sessions/revoke` | — | `200 AuthResponse`. Signs out every other device. |
 | DELETE | `/api/me` | `{password}` | `204`. Cascades to every habit, log and goal. |
 | GET | `/api/habits?date&includeArchived` | — | `200 {habits: Habit[]}` |
 | POST | `/api/habits?date` | `{name, type, description?, color?, icon?}` | `201 Habit` |

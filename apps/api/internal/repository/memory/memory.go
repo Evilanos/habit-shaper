@@ -92,17 +92,25 @@ func (r *users) UpdateDisplayName(_ context.Context, id int64, name *string) (do
 	return u, nil
 }
 
-func (r *users) UpdatePassword(_ context.Context, id int64, hash string) error {
+func (r *users) UpdatePassword(_ context.Context, id int64, hash string) (domain.User, error) {
+	return r.mutate(id, func(u *domain.User) { u.PasswordHash = hash; u.TokenVersion++ })
+}
+
+func (r *users) RevokeSessions(_ context.Context, id int64) (domain.User, error) {
+	return r.mutate(id, func(u *domain.User) { u.TokenVersion++ })
+}
+
+func (r *users) mutate(id int64, f func(*domain.User)) (domain.User, error) {
 	s := (*Store)(r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.users[id]
 	if !ok {
-		return domain.ErrNotFound
+		return domain.User{}, domain.ErrNotFound
 	}
-	u.PasswordHash = hash
+	f(&u)
 	s.users[id] = u
-	return nil
+	return u, nil
 }
 
 // Delete cascades like the foreign keys do.

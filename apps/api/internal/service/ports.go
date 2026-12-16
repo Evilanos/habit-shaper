@@ -18,7 +18,10 @@ type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (domain.User, error)
 	FindByID(ctx context.Context, id int64) (domain.User, error)
 	UpdateDisplayName(ctx context.Context, id int64, displayName *string) (domain.User, error)
-	UpdatePassword(ctx context.Context, id int64, passwordHash string) error
+	// UpdatePassword also bumps token_version, revoking every existing session.
+	UpdatePassword(ctx context.Context, id int64, passwordHash string) (domain.User, error)
+	// RevokeSessions bumps token_version without touching the password.
+	RevokeSessions(ctx context.Context, id int64) (domain.User, error)
 	Delete(ctx context.Context, id int64) error
 }
 
@@ -74,7 +77,7 @@ type PasswordHasher interface {
 }
 
 type TokenIssuer interface {
-	Issue(userID int64) (token string, expiresAt time.Time, err error)
+	Issue(userID int64, version int) (token string, expiresAt time.Time, err error)
 }
 
 // Clock returns the server's current instant. Injected so date-bound rules

@@ -12,13 +12,13 @@ type UserRepo struct{ db *pgxpool.Pool }
 
 func NewUserRepo(db *pgxpool.Pool) *UserRepo { return &UserRepo{db: db} }
 
-const userColumns = `id, email, password_hash, display_name, created_at`
+const userColumns = `id, email, password_hash, display_name, created_at, token_version`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanUser(row rowScanner) (domain.User, error) {
 	var u domain.User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.DisplayName, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.DisplayName, &u.CreatedAt, &u.TokenVersion)
 	return u, translate(err)
 }
 
@@ -41,8 +41,15 @@ func (r *UserRepo) UpdateDisplayName(ctx context.Context, id int64, name *string
 		`UPDATE users SET display_name = $2 WHERE id = $1 RETURNING `+userColumns, id, name))
 }
 
-func (r *UserRepo) UpdatePassword(ctx context.Context, id int64, hash string) error {
-	return execOne(ctx, r.db, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, hash)
+func (r *UserRepo) UpdatePassword(ctx context.Context, id int64, hash string) (domain.User, error) {
+	return scanUser(r.db.QueryRow(ctx,
+		`UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING `+userColumns,
+		id, hash))
+}
+
+func (r *UserRepo) RevokeSessions(ctx context.Context, id int64) (domain.User, error) {
+	return scanUser(r.db.QueryRow(ctx,
+		`UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING `+userColumns, id))
 }
 
 func (r *UserRepo) Delete(ctx context.Context, id int64) error {

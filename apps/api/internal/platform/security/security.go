@@ -37,38 +37,55 @@ func NewJWT(secret string, ttl time.Duration) *JWT {
 
 const issuer = "habit-shaper"
 
-func (j *JWT) Issue(userID int64) (string, time.Time, error) {
+// claims adds the session version to the registered claims. A token is only
+// honoured while its version matches the user's current token_version.
+type claims struct {
+	jwt.RegisteredClaims
+	Version int `json:"ver"`
+}
+
+// Session is what a valid token proves: who is calling, and which
+// generation of their sessions the token belongs to.
+type Session struct {
+	UserID  int64
+	Version int
+}
+
+func (j *JWT) Issue(userID int64, version int) (string, time.Time, error) {
 	now := j.now()
 	exp := now.Add(j.ttl)
-	claims := jwt.RegisteredClaims{
-		Subject:   strconv.FormatInt(userID, 10),
-		Issuer:    issuer,
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(exp),
+	c := claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   strconv.FormatInt(userID, 10),
+			Issuer:    issuer,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(exp),
+		},
+		Version: version,
 	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(j.secret)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(j.secret)
 	return token, exp, err
 }
 
 var ErrInvalidToken = errors.New("invalid token")
 
-// Verify returns the user id carried by a valid, unexpired token. Only HS256
+// Verify returns the session carried by a valid, unexpired token. Only HS256
 // is accepted, so a token claiming "alg: none" or an asymmetric algorithm is
 // rejected before its signature is looked at.
-func (j *JWT) Verify(raw string) (int64, error) {
-	claims := &jwt.RegisteredClaims{}
-	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return j.secret, nil },
+func (j *JWT) Verify(raw string) (Session, error) {
+	c := &claims{}
+	_, err := jwt.ParseWithClaims(raw, c, func(*jwt.Token) (any, error) { return j.secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(j.now),
 	)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+		return Session{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
-	id, err := strconv.ParseInt(claims.Subject, 10, 64)
+	id, err := strconv.ParseInt(c.Subject, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, ErrInvalidToken
+		return Session{}, ErrInvalidToken
 	}
-	return id, nil
+	return Session{UserID: id, Version: c.Version}, nil
 }
