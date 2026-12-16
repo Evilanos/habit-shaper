@@ -45,3 +45,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build
+      # The production overlay must stay valid, and must refuse to start
+      # without its secrets.
+      - name: Validate compose.prod.yml
+        run: |
+          # (Not `! cmd`: under `set -e` a negated command never fails the step.)
+          if docker compose -f compose.yml -f compose.prod.yml config >/dev/null 2>&1; then
+            echo "compose.prod.yml accepted a config with no secrets" >&2
+            exit 1
+          fi
+          DOMAIN=ci.example.com ACME_EMAIL=ci@example.com VAPID_SUBJECT=mailto:ci@example.com \
+          POSTGRES_PASSWORD=x JWT_SECRET=ci-secret-0123456789 \
+            docker compose -f compose.yml -f compose.prod.yml config >/dev/null
