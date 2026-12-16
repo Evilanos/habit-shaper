@@ -79,10 +79,51 @@ binary is its own healthcheck: `api healthcheck`.
 | Install | Web manifest with standalone display, theme colour, 192/512/maskable icons, and shortcuts. An in-app install banner appears on `beforeinstallprompt`, and an iOS "Add to Home Screen" hint is shown on Safari. |
 | Offline shell | Workbox precaches the built assets. `navigateFallback` serves `index.html` for client routes, but never for `/api/*`. |
 | Offline data | `GET /api/*` uses **NetworkFirst** with a 4 s timeout and the `api-reads` cache. Auth endpoints and mutations are never cached. |
-| Offline writes | Disabled, with an offline strip. Silently queueing a check-in would show a streak the server has not confirmed. |
+| Offline check-ins | Queued on the device (`src/offline/outbox.ts`) and synced later. See "Offline check-ins" below. Other writes (habits, goals, profile) need a connection. |
 | Updates | `registerType: 'prompt'`: a new version shows *Reload / Later* and the app checks for updates hourly. nginx serves `sw.js` with `no-store`. |
 | Privacy | Signing out deletes the `api-reads` cache, so on a shared phone the next person cannot read the previous user's data offline. |
 | Mobile UX | Bottom tab bar (a side rail on wide screens), bottom sheets built on `<dialog>`, `safe-area-inset` padding, 44 px+ touch targets, 16 px inputs (no iOS zoom), and `prefers-reduced-motion`. |
+
+## Offline check-ins
+
+Every check-in goes through one path, `habits.logDay(habit, day, op)`. That
+path covers today's toggle, an amount, and a corrected past day. When the
+request cannot reach the API, the operation goes to an **outbox** in
+`localStorage` and the predicted result stays on screen.
+
+- **What counts as unreachable.** No network, a 15 s client timeout, or a
+  502/503/504 from nginx, which means the API is down or restarting. nginx
+  uses `proxy_connect_timeout 5s`, so a stopped API fails in seconds rather
+  than after a minute. A real refusal (400/404/409) is *not* queued: the
+  check-in is rolled back and the error is shown.
+- **Safe to replay.** Operations are absolute ("mark this day", "unmark
+  it", "total = 2750"), never increments. Sending one late or twice gives
+  the same result.
+- **Coalesced and ordered.** One operation per habit and day, and the
+  latest wins. A new action moves to the end of the queue. While a habit
+  still has queued operations, later ones for it queue too, so nothing
+  overtakes them. Each entry has a monotonic sequence number. A timestamp
+  was tried first and lost an "unmark" that landed in the same millisecond
+  as the "mark" in flight; a test now covers that case.
+- **The right day.** The day is captured when the user acts. A check-in at
+  23:50 that syncs the next morning still lands on the day before. Stats in
+  the reply are computed for the moment of sending.
+- **When it syncs.** When the device reconnects, when the app returns to the
+  foreground, when the session is restored on launch, when the local day
+  changes, and every 30 s while anything is queued. The last trigger covers
+  a server that was down while the phone stayed online, which fires no
+  event. Operations the server refuses are dropped with a message rather
+  than retried forever.
+- **No duplicated rules.** Offline, the card shows the predicted log and a
+  *not synced* badge, but the streak is not recomputed on the device. It
+  updates once the server has scored the day, so the app and the API can
+  never show different numbers.
+- **Accounts.** Queued operations carry the user id. Signing out tries one
+  last sync, then drops that user's queue, so it is never sent under someone
+  else's session.
+- **Why not Background Sync.** The service worker API can replay requests
+  with the app closed, but iOS does not support it. An app-level queue
+  behaves the same in every browser.
 
 ## Reminders (Web Push)
 
