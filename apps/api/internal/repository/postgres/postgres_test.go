@@ -1,0 +1,318 @@
+package postgres_test
+
+// Integration tests for the SQL in this package, against a real PostgreSQL.
+//
+// They need TEST_DATABASE_URL pointing at a database they may wipe: the
+// public schema is dropped and re-migrated before the run. Without it the
+// tests skip locally, but FAIL under CI — a green build that tested nothing
+// is worse than a red one.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/habitshaper/api/internal/domain"
+	"github.com/habitshaper/api/internal/repository/postgres"
+	"github.com/habitshaper/api/internal/service"
+)
+
+var pool *pgxpool.Pool
+
+func TestMain(m *testing.M) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		if os.Getenv("CI") != "" {
+			println("TEST_DATABASE_URL is not set in CI; refusing to skip the PostgreSQL tests")
+			os.Exit(1)
+		}
+		println("SKIP postgres integration tests: set TEST_DATABASE_URL to run them")
+		os.Exit(0)
+	}
+
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var err error
+	if pool, err = postgres.Connect(ctx, url, log); err != nil {
+		println("cannot reach the test database:", err.Error())
+		os.Exit(1)
+	}
+	if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`); err != nil {
+		println("reset schema:", err.Error())
+		os.Exit(1)
+	}
+	// Twice on purpose: the second run must be a no-op, as on every reboot.
+	for i := 0; i < 2; i++ {
+		if err := postgres.Migrate(ctx, pool, log); err != nil {
+			println("migrate:", err.Error())
+			os.Exit(1)
+		}
+	}
+	code := m.Run()
+	pool.Close()
+	os.Exit(code)
+}
+
+type repos struct {
+	users  *postgres.UserRepo
+	habits *postgres.HabitRepo
+	logs   *postgres.LogRepo
+	goals  *postgres.GoalRepo
+}
+
+func newRepos() repos {
+	return repos{postgres.NewUserRepo(pool), postgres.NewHabitRepo(pool), postgres.NewLogRepo(pool), postgres.NewGoalRepo(pool)}
+}
+
+var ctx = context.Background()
+
+// user creates an account with a unique email so tests never collide.
+func user(t *testing.T, r repos) domain.User {
+	t.Helper()
+	counter++
+	email := strings.ToLower(t.Name()) + "-" + strconv.Itoa(counter) + "@example.com"
+	u, err := r.users.Create(ctx, email, "hash", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+var counter int
+
+func habit(t *testing.T, r repos, owner int64, kind domain.HabitType, createdOn string) domain.Habit {
+	t.Helper()
+	desc := "why it matters"
+	h, err := r.habits.Create(ctx, domain.Habit{
+		UserID: owner, Name: "Habit", Type: kind, Description: &desc, CreatedOn: domain.MustParseDate(createdOn),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestUsers(t *testing.T) {
+	r := newRepos()
+	name := "Ana"
+	u, err := r.users.Create(ctx, "ana-users@example.com", "hash1", &name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.ID == 0 || u.TokenVersion != 0 || u.DisplayName == nil || *u.DisplayName != "Ana" {
+		t.Fatalf("created user: %+v", u)
+	}
+
+	if _, err := r.users.Create(ctx, "ana-users@example.com", "x", nil); !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("duplicate email: %v, want ErrDuplicate", err)
+	}
+	if _, err := r.users.FindByEmail(ctx, "nobody@example.com"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing email: %v, want ErrNotFound", err)
+	}
+
+	changed, err := r.users.UpdatePassword(ctx, u.ID, "hash2")
+	if err != nil || changed.PasswordHash != "hash2" || changed.TokenVersion != 1 {
+		t.Fatalf("password change must bump token_version: %+v %v", changed, err)
+	}
+	revoked, err := r.users.RevokeSessions(ctx, u.ID)
+	if err != nil || revoked.TokenVersion != 2 || revoked.PasswordHash != "hash2" {
+		t.Fatalf("revoke: %+v %v", revoked, err)
+	}
+	if _, err := r.users.UpdatePassword(ctx, 999_999, "h"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("password change on a missing user: %v", err)
+	}
+
+	cleared, err := r.users.UpdateDisplayName(ctx, u.ID, nil)
+	if err != nil || cleared.DisplayName != nil {
+		t.Fatalf("clearing display name: %+v %v", cleared, err)
+	}
+}
+
+func TestDeletingAUserCascades(t *testing.T) {
+	r := newRepos()
+	u := user(t, r)
+	h := habit(t, r, u.ID, domain.HabitBuild, "2026-06-01")
+	if _, err := r.logs.Upsert(ctx, u.ID, domain.HabitLog{HabitID: h.ID, Date: domain.MustParseDate("2026-06-02"), Status: domain.LogCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.goals.Create(ctx, domain.Goal{UserID: u.ID, HabitID: h.ID, Title: "g", Status: domain.GoalActive}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.users.Delete(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx,
+		`SELECT (SELECT count(*) FROM habits WHERE user_id = $1) + (SELECT count(*) FROM habit_logs WHERE user_id = $1) + (SELECT count(*) FROM goals WHERE user_id = $1)`,
+		u.ID).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("%d rows survived deleting their owner", left)
+	}
+	if err := r.users.Delete(ctx, u.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestHabits(t *testing.T) {
+	r := newRepos()
+	owner, other := user(t, r), user(t, r)
+	h := habit(t, r, owner.ID, domain.HabitBreak, "2026-02-28")
+
+	got, err := r.habits.Get(ctx, owner.ID, h.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The calendar day must survive the round trip through DATE untouched.
+	if got.CreatedOn.String() != "2026-02-28" || got.Type != domain.HabitBreak || got.ArchivedAt != nil {
+		t.Fatalf("round trip: %+v", got)
+	}
+	if _, err := r.habits.Get(ctx, other.ID, h.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another user read the habit: %v", err)
+	}
+
+	// A partial update touches only the fields it carries.
+	renamed, err := r.habits.Update(ctx, owner.ID, h.ID, service.HabitPatch{Name: domain.Some("Renamed")})
+	if err != nil || renamed.Name != "Renamed" || renamed.Description == nil {
+		t.Fatalf("rename kept the description? %+v %v", renamed, err)
+	}
+	cleared, err := r.habits.Update(ctx, owner.ID, h.ID, service.HabitPatch{Description: domain.Some[*string](nil)})
+	if err != nil || cleared.Description != nil || cleared.Name != "Renamed" {
+		t.Fatalf("explicit null must clear: %+v %v", cleared, err)
+	}
+
+	archived, err := r.habits.Update(ctx, owner.ID, h.ID, service.HabitPatch{Archived: domain.Some(true)})
+	if err != nil || archived.ArchivedAt == nil {
+		t.Fatalf("archive: %+v %v", archived, err)
+	}
+	again, _ := r.habits.Update(ctx, owner.ID, h.ID, service.HabitPatch{Archived: domain.Some(true)})
+	if !again.ArchivedAt.Equal(*archived.ArchivedAt) {
+		t.Fatalf("archiving twice moved archived_at")
+	}
+
+	active, _ := r.habits.List(ctx, owner.ID, false)
+	all, _ := r.habits.List(ctx, owner.ID, true)
+	if len(active) != 0 || len(all) != 1 {
+		t.Fatalf("list: active=%d all=%d", len(active), len(all))
+	}
+
+	if _, err := r.habits.Update(ctx, other.ID, h.ID, service.HabitPatch{Name: domain.Some("Hijack")}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another user updated the habit: %v", err)
+	}
+	if err := r.habits.Delete(ctx, other.ID, h.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another user deleted the habit: %v", err)
+	}
+	if err := r.habits.Delete(ctx, owner.ID, h.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLogs(t *testing.T) {
+	r := newRepos()
+	owner, other := user(t, r), user(t, r)
+	h := habit(t, r, owner.ID, domain.HabitBuild, "2026-06-01")
+	day := domain.MustParseDate("2026-06-05")
+
+	first, err := r.logs.Upsert(ctx, owner.ID, domain.HabitLog{HabitID: h.ID, Date: day, Status: domain.LogCompleted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := "felt great"
+	second, err := r.logs.Upsert(ctx, owner.ID, domain.HabitLog{HabitID: h.ID, Date: day, Status: domain.LogCompleted, Note: &note})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID || second.Note == nil || *second.Note != note || second.Date != day {
+		t.Fatalf("upsert must update the same row: %+v vs %+v", first, second)
+	}
+
+	for _, d := range []string{"2026-06-02", "2026-06-08"} {
+		if _, err := r.logs.Upsert(ctx, owner.ID, domain.HabitLog{HabitID: h.ID, Date: domain.MustParseDate(d), Status: domain.LogCompleted}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	from, to := domain.MustParseDate("2026-06-03"), domain.MustParseDate("2026-06-08")
+	ranged, err := r.logs.ListForHabits(ctx, owner.ID, []int64{h.ID}, service.LogRange{From: &from, To: &to})
+	if err != nil || len(ranged) != 2 || ranged[0].Date.String() != "2026-06-05" || ranged[1].Date.String() != "2026-06-08" {
+		t.Fatalf("range is inclusive and ordered: %+v %v", ranged, err)
+	}
+	all, _ := r.logs.ListForHabits(ctx, owner.ID, []int64{h.ID}, service.LogRange{})
+	if len(all) != 3 {
+		t.Fatalf("open range: %d rows", len(all))
+	}
+
+	if leaked, _ := r.logs.ListForHabits(ctx, other.ID, []int64{h.ID}, service.LogRange{}); len(leaked) != 0 {
+		t.Fatalf("another user read %d logs by guessing the habit id", len(leaked))
+	}
+	if err := r.logs.Delete(ctx, other.ID, h.ID, day); err != nil {
+		t.Fatal(err)
+	}
+	if still, _ := r.logs.ListForHabits(ctx, owner.ID, []int64{h.ID}, service.LogRange{}); len(still) != 3 {
+		t.Fatalf("another user deleted a log")
+	}
+	if err := r.logs.Delete(ctx, owner.ID, h.ID, day); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := r.logs.ListForHabits(ctx, owner.ID, []int64{h.ID}, service.LogRange{}); len(after) != 2 {
+		t.Fatalf("delete left %d rows, want 2", len(after))
+	}
+}
+
+func TestGoals(t *testing.T) {
+	r := newRepos()
+	owner, other := user(t, r), user(t, r)
+	h := habit(t, r, owner.ID, domain.HabitBreak, "2026-05-01")
+	target := 21
+	deadline := domain.MustParseDate("2026-07-01")
+
+	id, err := r.goals.Create(ctx, domain.Goal{
+		UserID: owner.ID, HabitID: h.ID, Title: "Three clean weeks",
+		TargetDays: &target, TargetDate: &deadline, Status: domain.GoalActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := r.goals.Get(ctx, owner.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.HabitName != "Habit" || g.HabitType != domain.HabitBreak || g.HabitCreatedOn.String() != "2026-05-01" ||
+		g.TargetDate == nil || g.TargetDate.String() != "2026-07-01" || *g.TargetDays != 21 {
+		t.Fatalf("goal with joined habit: %+v", g)
+	}
+
+	if err := r.goals.Update(ctx, owner.ID, id, service.GoalPatch{
+		Status: domain.Some(domain.GoalAchieved), TargetDate: domain.Some[*domain.Date](nil),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active := domain.GoalActive
+	achieved := domain.GoalAchieved
+	if list, _ := r.goals.List(ctx, owner.ID, &active); len(list) != 0 {
+		t.Fatalf("status filter returned %d active goals", len(list))
+	}
+	list, err := r.goals.List(ctx, owner.ID, &achieved)
+	if err != nil || len(list) != 1 || list[0].TargetDate != nil {
+		t.Fatalf("achieved list: %+v %v", list, err)
+	}
+
+	if _, err := r.goals.Get(ctx, other.ID, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another user read the goal: %v", err)
+	}
+	if err := r.goals.Update(ctx, other.ID, id, service.GoalPatch{Title: domain.Some("x")}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another user updated the goal: %v", err)
+	}
+	if err := r.goals.Delete(ctx, owner.ID, id); err != nil {
+		t.Fatal(err)
+	}
+}

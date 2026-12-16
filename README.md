@@ -78,6 +78,41 @@ cd apps/web && npm test          # date maths, history grid, API client, HabitCa
 cd apps/web && npm run typecheck
 ```
 
+### Repository tests against real PostgreSQL
+
+The SQL in `internal/repository/postgres` is tested against a real database.
+The tests **drop and re-create the `public` schema**, so point them only at a
+throwaway database:
+
+```bash
+docker network create habit-test
+docker run -d --name habit-test-db --network habit-test \
+  -e POSTGRES_PASSWORD=test -e POSTGRES_DB=habit_test postgres:17-alpine
+docker run --rm --network habit-test -v "$PWD/apps/api:/src" -w /src \
+  -e TEST_DATABASE_URL="postgres://postgres:test@habit-test-db:5432/habit_test?sslmode=disable" \
+  golang:1.23-alpine go test -count=1 ./internal/repository/postgres/
+docker rm -f habit-test-db && docker network rm habit-test   # clean up
+```
+
+With Go and a local database, `TEST_DATABASE_URL=... go test ./...` is enough.
+Without `TEST_DATABASE_URL` these tests skip locally and say so. Under CI they
+**fail** instead, because a green build that tested nothing is worse than a
+red one. CI provides PostgreSQL as a service container.
+
+The tests cover:
+
+- migrations that are idempotent when run twice
+- `token_version` bumps
+- deleting a user cascades to everything they own
+- `DATE` round trips that do not drift by a day
+- partial `UPDATE` versus explicit `null`
+- idempotent upsert of a day's log
+- inclusive date ranges
+- the enum status filter
+- that every query refuses another user's id
+
+### HTTP tests
+
 The API's HTTP tests run the real router, middleware, JWT and services. Only
 the database is replaced, by `internal/repository/memory`, which follows the
 same ownership and uniqueness rules as the PostgreSQL repositories. The tests
