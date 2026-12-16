@@ -33,8 +33,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-func writeErr(w http.ResponseWriter, status int, code, msg string, fields map[string]string) {
-	writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: msg, Fields: fields}})
+// writeErr renders an error in the caller's language (see i18n.go). The code
+// stays English: clients branch on it, people read the message.
+func writeErr(w http.ResponseWriter, r *http.Request, status int, code, msg string, fields map[string]string) {
+	l := languageOf(r)
+	w.Header().Set("Content-Language", string(l))
+	writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: localize(l, msg), Fields: localizeFields(l, fields)}})
 }
 
 var statusFor = map[domain.Kind]int{
@@ -50,11 +54,11 @@ var statusFor = map[domain.Kind]int{
 // a generic 500 so internals never leak into a response.
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if de, ok := domain.AsError(err); ok {
-		writeErr(w, statusFor[de.Kind], string(de.Kind), de.Message, de.Fields)
+		writeErr(w, r, statusFor[de.Kind], string(de.Kind), de.Message, de.Fields)
 		return
 	}
 	a.log.ErrorContext(r.Context(), "unhandled error", "err", err, "path", r.URL.Path)
-	writeErr(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Something went wrong on our side", nil)
+	writeErr(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Something went wrong on our side", nil)
 }
 
 func badRequest(msg string, fields map[string]string) error {

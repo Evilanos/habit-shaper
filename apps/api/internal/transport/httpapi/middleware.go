@@ -33,12 +33,12 @@ func (a *API) requireAuth(next http.Handler) http.Handler {
 		header := r.Header.Get("Authorization")
 		token, ok := strings.CutPrefix(header, "Bearer ")
 		if !ok || token == "" {
-			writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "Please sign in", nil)
+			writeErr(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Please sign in", nil)
 			return
 		}
 		session, err := a.tokens.Verify(token)
 		if err != nil {
-			writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "Your session has ended, please sign in again", nil)
+			writeErr(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Your session has ended, please sign in again", nil)
 			return
 		}
 		// One primary-key lookup per request is the price of revocable
@@ -96,7 +96,7 @@ func cors(origins []string) func(http.Handler) http.Handler {
 				h := w.Header()
 				h.Set("Access-Control-Allow-Origin", origin)
 				h.Set("Vary", "Origin")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept-Language")
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
@@ -159,7 +159,7 @@ func (l *rateLimiter) middleware(next http.Handler) http.Handler {
 		ok, retry := l.allow(clientIP(r))
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
-			writeErr(w, http.StatusTooManyRequests, "RATE_LIMITED", "Too many attempts, please wait a minute", nil)
+			writeErr(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many attempts, please wait a minute", nil)
 			return
 		}
 		next.ServeHTTP(w, r)

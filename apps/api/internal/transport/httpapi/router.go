@@ -60,11 +60,11 @@ func (a *API) Handler() http.Handler {
 	r.Use(middleware.RequestID, middleware.RealIP, requestLogger(a.log), middleware.Recoverer,
 		securityHeaders, cors(a.allowedOrigins))
 
-	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-		writeErr(w, http.StatusNotFound, "NOT_FOUND", "No such endpoint", nil)
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, r, http.StatusNotFound, "NOT_FOUND", "No such endpoint", nil)
 	})
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		writeErr(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed", nil)
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed", nil)
 	})
 
 	r.Route("/api", func(r chi.Router) {

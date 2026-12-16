@@ -145,6 +145,27 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("validation should report every field: %v", weak.body)
 	}
 
+	// The same error in Indonesian: fields and message translated, code not.
+	req, _ := http.NewRequest("POST", h.srv.URL+"/api/auth/register", bytes.NewBufferString(`{"email":"x","password":"short"}`))
+	req.Header.Set("Accept-Language", "id-ID,id;q=0.9")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idBody struct {
+		Error struct {
+			Code    string            `json:"code"`
+			Message string            `json:"message"`
+			Fields  map[string]string `json:"fields"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&idBody)
+	res.Body.Close()
+	if idBody.Error.Code != "VALIDATION_ERROR" || idBody.Error.Fields["password"] != "Minimal 8 karakter" ||
+		res.Header.Get("Content-Language") != "id" {
+		t.Fatalf("Indonesian error: %+v (Content-Language %q)", idBody.Error, res.Header.Get("Content-Language"))
+	}
+
 	if r := h.do("GET", "/api/habits", "", nil); r.status != 401 {
 		t.Fatalf("unauthenticated request: %d", r.status)
 	}
