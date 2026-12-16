@@ -44,8 +44,33 @@ type habitDTO struct {
 	ArchivedAt   *time.Time       `json:"archivedAt"`
 	CreatedAt    time.Time        `json:"createdAt"`
 	ReminderTime *string          `json:"reminderTime"`
+	Schedule     scheduleDTO      `json:"schedule"`
 	TodayLog     *logDTO          `json:"todayLog"`
 	Stats        domain.Stats     `json:"stats"`
+}
+
+// scheduleDTO lists weekdays (Monday = 0) instead of the stored bitmask, and
+// is the same shape the client sends back.
+type scheduleDTO struct {
+	Kind    domain.ScheduleKind `json:"kind"`
+	Days    []int               `json:"days"`
+	PerWeek *int                `json:"perWeek"`
+}
+
+func toSchedule(s domain.Schedule) scheduleDTO {
+	n := s.Normalized()
+	out := scheduleDTO{Kind: n.Kind, Days: []int{}}
+	if n.Kind == domain.ScheduleWeekly {
+		per := n.PerWeek
+		out.PerWeek = &per
+		return out
+	}
+	for d := 0; d < 7; d++ {
+		if n.Days&(1<<d) != 0 {
+			out.Days = append(out.Days, d)
+		}
+	}
+	return out
 }
 
 type goalDTO struct {
@@ -61,6 +86,7 @@ type goalDTO struct {
 	ProgressDays int               `json:"progressDays"`
 	ProgressRate *float64          `json:"progressRate"`
 	AchievedOn   *domain.Date      `json:"achievedOn"`
+	StreakUnit   string            `json:"streakUnit"`
 	CreatedOn    domain.Date       `json:"createdOn"`
 	CreatedAt    time.Time         `json:"createdAt"`
 }
@@ -78,6 +104,7 @@ type habitInsightDTO struct {
 	Type          domain.HabitType `json:"type"`
 	Color         *string          `json:"color"`
 	Icon          *string          `json:"icon"`
+	Unit          string           `json:"unit"`
 	TrackedDays   int              `json:"trackedDays"`
 	DoneDays      int              `json:"doneDays"`
 	Rate          float64          `json:"rate"`
@@ -114,7 +141,7 @@ func toHabit(v service.HabitView) habitDTO {
 	d := habitDTO{
 		ID: v.ID, Name: v.Name, Type: v.Type, Description: v.Description, Color: v.Color, Icon: v.Icon,
 		CreatedOn: v.CreatedOn, ArchivedAt: v.ArchivedAt, CreatedAt: v.CreatedAt, Stats: v.Stats,
-		ReminderTime: v.ReminderTime,
+		ReminderTime: v.ReminderTime, Schedule: toSchedule(v.Schedule),
 	}
 	if v.TodayLog != nil {
 		l := toLog(*v.TodayLog)
@@ -129,6 +156,7 @@ func toGoal(v service.GoalView) goalDTO {
 		Title: v.Title, Description: v.Description, TargetDays: v.TargetDays, TargetDate: v.TargetDate,
 		Status: v.Status, ProgressDays: v.Progress.Days, ProgressRate: v.Progress.Rate,
 		AchievedOn: v.Progress.AchievedOn, CreatedOn: v.CreatedOn, CreatedAt: v.CreatedAt,
+		StreakUnit: v.HabitSchedule.StreakUnit(),
 	}
 }
 
@@ -147,6 +175,7 @@ func toInsights(in service.Insights) insightsDTO {
 	for i, h := range in.Habits {
 		out.Habits[i] = habitInsightDTO{
 			HabitID: h.Habit.ID, Name: h.Habit.Name, Type: h.Habit.Type, Color: h.Habit.Color, Icon: h.Habit.Icon,
+			Unit:        h.Unit,
 			TrackedDays: h.TrackedDays, DoneDays: h.DoneDays, Rate: h.Rate,
 			CurrentStreak: h.CurrentStreak, LongestStreak: h.LongestStreak,
 		}

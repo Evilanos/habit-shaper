@@ -22,6 +22,13 @@ type Stats struct {
 	WeeklyCompletionRate float64 `json:"weeklyCompletionRate"`
 	WeeklyWindowDays     int     `json:"weeklyWindowDays"`
 	LastRelapseDate      *Date   `json:"lastRelapseDate"`
+	// StreakUnit is "days", or "weeks" for a weekly habit; both streaks and
+	// goal targets are counted in it.
+	StreakUnit string `json:"streakUnit"`
+	// ScheduledToday says whether the habit is part of today's plan: false on
+	// a weekday habit's day off, and for a weekly habit whose target was
+	// already met before today.
+	ScheduledToday bool `json:"scheduledToday"`
 }
 
 // StreakInput is all ComputeStats needs. It is deliberately free of any
@@ -35,6 +42,9 @@ type StreakInput struct {
 	// Logs is the habit's history in any order. Duplicates, future dates and
 	// rows carrying the other type's status are tolerated and ignored.
 	Logs []HabitLog
+	// Schedule applies to build habits only; a break habit is always daily.
+	// The zero value is daily.
+	Schedule Schedule
 }
 
 // ComputeStats scores one habit against one calendar day.
@@ -44,6 +54,15 @@ func ComputeStats(in StreakInput) Stats {
 	set := make(map[Date]struct{}, len(dates))
 	for _, d := range dates {
 		set[d] = struct{}{}
+	}
+
+	if in.Type == HabitBuild {
+		switch in.Schedule.kind() {
+		case ScheduleWeekdays:
+			return weekdayStats(in, set)
+		case ScheduleWeekly:
+			return weeklyStats(in, set)
+		}
 	}
 
 	window := weeklyWindow(in.CreatedOn, in.Today)
@@ -58,6 +77,8 @@ func ComputeStats(in StreakInput) Stats {
 			WeeklyMissedDays:     window - logged,
 			WeeklyCompletionRate: rate(logged, window),
 			WeeklyWindowDays:     window,
+			StreakUnit:           "days",
+			ScheduledToday:       true,
 		}
 	}
 
@@ -76,6 +97,8 @@ func ComputeStats(in StreakInput) Stats {
 		WeeklyCompletionRate: rate(clean, window),
 		WeeklyWindowDays:     window,
 		LastRelapseDate:      lastRelapse,
+		StreakUnit:           "days",
+		ScheduledToday:       true,
 	}
 }
 

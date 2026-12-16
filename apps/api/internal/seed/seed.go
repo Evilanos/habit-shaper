@@ -34,6 +34,8 @@ type demoHabit struct {
 	ageDays                 int
 	// marked returns whether `daysAgo` carries a log row.
 	marked func(daysAgo int) bool
+	// schedule is daily when zero.
+	schedule domain.Schedule
 }
 
 type demoGoal struct {
@@ -65,17 +67,22 @@ func Demo(ctx context.Context, d Deps) error {
 	today := domain.DateOf(time.Now().UTC())
 	habits := []demoHabit{
 		{"Meditate", "Ten quiet minutes after waking up", "#2f7d5d", "🧘", domain.HabitBuild, 60,
-			func(n int) bool { return n >= 1 && n <= 12 || (n > 13 && n%5 != 0) }},
+			func(n int) bool { return n >= 1 && n <= 12 || (n > 13 && n%5 != 0) }, domain.Schedule{}},
 		{"Read 20 pages", "Any book, paper not screen", "#3a6ea5", "📚", domain.HabitBuild, 45,
-			func(n int) bool { return n%3 != 1 }},
+			func(n int) bool { return n%3 != 1 }, domain.Schedule{}},
 		{"Morning run", "", "#c27c0e", "🏃", domain.HabitBuild, 30,
-			func(n int) bool { return n <= 3 || (n > 5 && n%4 != 0) }},
+			func(n int) bool { return n <= 3 || (n > 5 && n%4 != 0) }, domain.Schedule{}},
 		{"Drink 2L water", "", "#1f8a9e", "💧", domain.HabitBuild, 9,
-			func(n int) bool { return n != 2 && n != 5 }},
+			func(n int) bool { return n != 2 && n != 5 }, domain.Schedule{}},
+		// Three sessions a week on varying days, so the streak is counted in
+		// weeks: shows that a rest day is not a missed day.
+		{"Gym", "Strength training", "#5b6470", "🏋️", domain.HabitBuild, 35,
+			func(n int) bool { return n%7 == 1 || n%7 == 3 || n%7 == 5 },
+			domain.Schedule{Kind: domain.ScheduleWeekly, PerWeek: 3}},
 		{"Doomscrolling", "No social feeds after 22:00", "#b4543a", "📱", domain.HabitBreak, 40,
-			func(n int) bool { return n == 25 || n == 9 }},
+			func(n int) bool { return n == 25 || n == 9 }, domain.Schedule{}},
 		{"Smoking", "", "#8a4f9e", "🚭", domain.HabitBreak, 50,
-			func(n int) bool { return n == 30 || n == 18 || n == 2 }},
+			func(n int) bool { return n == 30 || n == 18 || n == 2 }, domain.Schedule{}},
 	}
 
 	ids := map[string]int64{}
@@ -83,6 +90,7 @@ func Demo(ctx context.Context, d Deps) error {
 		created, err := d.Habits.Create(ctx, domain.Habit{
 			UserID: user.ID, Name: h.name, Type: h.kind, Description: nonEmpty(h.desc),
 			Color: nonEmpty(h.color), Icon: nonEmpty(h.icon), CreatedOn: today.AddDays(-h.ageDays),
+			Schedule: h.schedule,
 		})
 		if err != nil {
 			return err

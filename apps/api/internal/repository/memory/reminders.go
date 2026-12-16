@@ -89,6 +89,12 @@ func (r *reminders) ClaimDue(_ context.Context, now time.Time, grace time.Durati
 			if s.delivered[key] || (h.Type == domain.HabitBuild && s.loggedLocked(h.ID, key.day)) {
 				continue
 			}
+			if !h.Schedule.ScheduledOn(key.day) {
+				continue
+			}
+			if h.Schedule.Kind == domain.ScheduleWeekly && s.loggedBetweenLocked(h.ID, domain.WeekStart(key.day), key.day) >= h.Schedule.PerWeek {
+				continue
+			}
 			s.delivered[key] = true
 			out = append(out, domain.DueReminder{
 				HabitID: h.ID, UserID: h.UserID, HabitName: h.Name, HabitType: h.Type,
@@ -97,6 +103,17 @@ func (r *reminders) ClaimDue(_ context.Context, now time.Time, grace time.Durati
 		}
 	}
 	return out, nil
+}
+
+// loggedBetweenLocked counts log days in [from, before).
+func (s *Store) loggedBetweenLocked(habitID int64, from, before domain.Date) int {
+	n := 0
+	for _, l := range s.logs {
+		if l.HabitID == habitID && l.Date >= from && l.Date < before {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Store) loggedLocked(habitID int64, day domain.Date) bool {

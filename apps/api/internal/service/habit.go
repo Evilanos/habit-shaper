@@ -23,6 +23,16 @@ type CreateHabitInput struct {
 	Icon        *string
 	// ReminderTime is "HH:MM" in the user's local time, or nil for none.
 	ReminderTime *string
+	// Schedule is nil for daily.
+	Schedule *ScheduleInput
+}
+
+// ScheduleInput is a schedule as the client sends it: weekdays as a list,
+// Monday = 0, rather than the stored bitmask.
+type ScheduleInput struct {
+	Kind    string
+	Days    []int
+	PerWeek int
 }
 
 type UpdateHabitInput struct {
@@ -32,6 +42,7 @@ type UpdateHabitInput struct {
 	Icon         domain.Optional[*string]
 	Archived     domain.Optional[bool]
 	ReminderTime domain.Optional[*string]
+	Schedule     domain.Optional[*ScheduleInput]
 	// Type is accepted only so it can be refused with a clear reason: changing
 	// it would silently reinterpret every existing log.
 	Type domain.Optional[string]
@@ -98,13 +109,14 @@ func (s *HabitService) Create(ctx context.Context, userID int64, in CreateHabitI
 	color := optionalColor(in.Color, errs)
 	icon := optionalText("icon", in.Icon, maxIcon, errs)
 	reminder := optionalClockTime(in.ReminderTime, errs)
+	schedule := checkSchedule(in.Type, in.Schedule, errs)
 	if err := errs.err(); err != nil {
 		return HabitView{}, err
 	}
 
 	h, err := s.habits.Create(ctx, domain.Habit{
 		UserID: userID, Name: name, Type: in.Type, Description: desc,
-		Color: color, Icon: icon, CreatedOn: today, ReminderTime: reminder,
+		Color: color, Icon: icon, CreatedOn: today, ReminderTime: reminder, Schedule: schedule,
 	})
 	if err != nil {
 		return HabitView{}, err
@@ -136,6 +148,15 @@ func (s *HabitService) Update(ctx context.Context, userID, habitID int64, in Upd
 	if in.ReminderTime.Set {
 		patch.ReminderTime = domain.Some(optionalClockTime(in.ReminderTime.Value, errs))
 	}
+	if in.Schedule.Set {
+		// Whether a schedule is allowed depends on the habit's type, so the
+		// habit is read first; reading it also settles ownership (404).
+		h, err := s.Owned(ctx, userID, habitID)
+		if err != nil {
+			return HabitView{}, err
+		}
+		patch.Schedule = domain.Some(checkSchedule(h.Type, in.Schedule.Value, errs))
+	}
 	if err := errs.err(); err != nil {
 		return HabitView{}, err
 	}
@@ -161,7 +182,7 @@ func (s *HabitService) Owned(ctx context.Context, userID, habitID int64) (domain
 func present(h domain.Habit, logs []domain.HabitLog, today domain.Date) HabitView {
 	v := HabitView{
 		Habit: h,
-		Stats: domain.ComputeStats(domain.StreakInput{Type: h.Type, Today: today, CreatedOn: h.CreatedOn, Logs: logs}),
+		Stats: domain.ComputeStats(h.StreakInput(today, logs)),
 	}
 	for i := range logs {
 		if logs[i].Date == today {

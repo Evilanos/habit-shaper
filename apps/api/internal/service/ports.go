@@ -35,6 +35,7 @@ type HabitPatch struct {
 	Icon         domain.Optional[*string]
 	Archived     domain.Optional[bool]
 	ReminderTime domain.Optional[*string]
+	Schedule     domain.Optional[domain.Schedule]
 }
 
 type HabitRepository interface {

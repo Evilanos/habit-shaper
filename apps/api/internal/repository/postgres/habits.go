@@ -17,15 +17,47 @@ func NewHabitRepo(db *pgxpool.Pool) *HabitRepo { return &HabitRepo{db: db} }
 
 // reminder_time is read back as "HH:MM" text, the same shape the API speaks.
 const habitColumns = `id, user_id, name, type, description, color, icon, created_on, archived_at, created_at,
-	to_char(reminder_time, 'HH24:MI')`
+	to_char(reminder_time, 'HH24:MI'), schedule_kind, schedule_days, schedule_per_week`
+
+// scheduleColumns are scanned into a schedule by scheduleFrom.
+type scheduleColumns struct {
+	kind    string
+	days    int16
+	perWeek *int16
+}
+
+func (c scheduleColumns) schedule() domain.Schedule {
+	s := domain.Schedule{Kind: domain.ScheduleKind(c.kind), Days: uint8(c.days)}
+	if c.perWeek != nil {
+		s.PerWeek = int(*c.perWeek)
+	}
+	return s.Normalized()
+}
+
+// scheduleArgs returns the three column values for s.
+func scheduleArgs(s domain.Schedule) (string, int16, *int16) {
+	n := s.Normalized()
+	var perWeek *int16
+	if n.Kind == domain.ScheduleWeekly {
+		v := int16(n.PerWeek)
+		perWeek = &v
+	}
+	days := int16(domain.AllDays)
+	if n.Kind == domain.ScheduleWeekdays {
+		days = int16(n.Days)
+	}
+	return string(n.Kind), days, perWeek
+}
 
 func scanHabit(row rowScanner) (domain.Habit, error) {
 	var (
 		h         domain.Habit
 		createdOn time.Time
+		sc        scheduleColumns
 	)
 	err := row.Scan(&h.ID, &h.UserID, &h.Name, &h.Type, &h.Description, &h.Color, &h.Icon,
-		&createdOn, &h.ArchivedAt, &h.CreatedAt, &h.ReminderTime)
+		&createdOn, &h.ArchivedAt, &h.CreatedAt, &h.ReminderTime, &sc.kind, &sc.days, &sc.perWeek)
+	h.Schedule = sc.schedule()
 	h.CreatedOn = domain.DateOf(createdOn)
 	return h, translate(err)
 }
@@ -60,10 +92,13 @@ func (r *HabitRepo) Get(ctx context.Context, userID, habitID int64) (domain.Habi
 }
 
 func (r *HabitRepo) Create(ctx context.Context, h domain.Habit) (domain.Habit, error) {
+	kind, days, perWeek := scheduleArgs(h.Schedule)
 	return scanHabit(r.db.QueryRow(ctx,
-		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on, reminder_time)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time) RETURNING `+habitColumns,
-		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time(), h.ReminderTime))
+		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on, reminder_time,
+		                     schedule_kind, schedule_days, schedule_per_week)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time, $9, $10, $11) RETURNING `+habitColumns,
+		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time(), h.ReminderTime,
+		kind, days, perWeek))
 }
 
 func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service.HabitPatch) (domain.Habit, error) {
@@ -82,6 +117,12 @@ func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service
 	}
 	if p.ReminderTime.Set {
 		b.setCast("reminder_time", p.ReminderTime.Value, "time")
+	}
+	if p.Schedule.Set {
+		kind, days, perWeek := scheduleArgs(p.Schedule.Value)
+		b.setCast("schedule_kind", kind, "schedule_kind")
+		b.set("schedule_days", days)
+		b.set("schedule_per_week", perWeek)
 	}
 	if p.Archived.Set {
 		if p.Archived.Value {

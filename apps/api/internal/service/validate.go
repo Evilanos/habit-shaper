@@ -94,6 +94,46 @@ func optionalText(field string, s *string, max int, errs fieldErrors) *string {
 	return &v
 }
 
+// checkSchedule turns the client's schedule into the stored one. Nil means
+// daily. Break habits are daily by nature; anything else is refused.
+func checkSchedule(t domain.HabitType, in *ScheduleInput, errs fieldErrors) domain.Schedule {
+	if in == nil || in.Kind == "" || in.Kind == string(domain.ScheduleDaily) {
+		return domain.Schedule{Kind: domain.ScheduleDaily}.Normalized()
+	}
+	if t == domain.HabitBreak {
+		errs.add("schedule", "Habits to break are tracked every day")
+		return domain.Schedule{}
+	}
+	switch domain.ScheduleKind(in.Kind) {
+	case domain.ScheduleWeekdays:
+		var mask uint8
+		for _, d := range in.Days {
+			if d < 0 || d > 6 {
+				errs.add("schedule", "Pick days of the week")
+				return domain.Schedule{}
+			}
+			mask |= 1 << d
+		}
+		if mask == 0 {
+			errs.add("schedule", "Pick at least one day")
+			return domain.Schedule{}
+		}
+		// All seven days is simply daily; store it as such.
+		if mask == domain.AllDays {
+			return domain.Schedule{Kind: domain.ScheduleDaily}.Normalized()
+		}
+		return domain.Schedule{Kind: domain.ScheduleWeekdays, Days: mask}
+	case domain.ScheduleWeekly:
+		if in.PerWeek < 1 || in.PerWeek > 6 {
+			errs.add("schedule", "Choose 1 to 6 days a week")
+			return domain.Schedule{}
+		}
+		return domain.Schedule{Kind: domain.ScheduleWeekly, PerWeek: in.PerWeek}
+	}
+	errs.add("schedule", "Unknown schedule")
+	return domain.Schedule{}
+}
+
 // optionalClockTime accepts "HH:MM" (24-hour) or blank/nil for "no reminder".
 func optionalClockTime(s *string, errs fieldErrors) *string {
 	if s == nil || strings.TrimSpace(*s) == "" {

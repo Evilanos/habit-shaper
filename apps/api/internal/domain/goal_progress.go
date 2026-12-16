@@ -57,7 +57,7 @@ func firstDayReaching(in StreakInput, setOn Date, target int) *Date {
 	}
 
 	for day := setOn; day <= in.Today; day++ {
-		if streakAtStartOf(in.Type, logged, dates, in.CreatedOn, day) >= target {
+		if streakAtStartOf(in, logged, dates, day) >= target {
 			d := day
 			return &d
 		}
@@ -65,15 +65,21 @@ func firstDayReaching(in StreakInput, setOn Date, target int) *Date {
 	return nil
 }
 
-// streakAtStartOf is the streak a user would see on `day` before acting on it:
-// for a build habit, the run including `day` if it is checked (or the run up
-// to yesterday if not); for a break habit, the clean days since the last
-// relapse strictly before `day`.
-func streakAtStartOf(t HabitType, logged map[Date]struct{}, sorted []Date, createdOn, day Date) int {
-	if t == HabitBuild {
-		return buildCurrentStreak(logged, day)
+// streakAtStartOf is the streak a user would see on `day` before acting on it.
+// For a build habit that is exactly ComputeStats scored on `day` — the one
+// streak rule, whatever the schedule — so a goal can never disagree with the
+// dashboard. For a break habit it is the clean days since the last relapse
+// strictly before `day`.
+func streakAtStartOf(in StreakInput, logged map[Date]struct{}, sorted []Date, day Date) int {
+	if in.Type == HabitBuild {
+		if in.Schedule.kind() == ScheduleDaily {
+			return buildCurrentStreak(logged, day) // fast path for the common case
+		}
+		at := in
+		at.Today = day
+		return ComputeStats(at).CurrentStreak
 	}
-	anchor := createdOn
+	anchor := in.CreatedOn
 	for _, d := range sorted {
 		if d >= day {
 			break

@@ -81,6 +81,13 @@ type Habit struct {
 	// ReminderTime is the local wall-clock time of the daily reminder, as
 	// "HH:MM", or nil for none.
 	ReminderTime *string
+	// Schedule says which days the habit is expected on (build habits only).
+	Schedule Schedule
+}
+
+// StreakInput is the habit's scoring input for `today` with the given logs.
+func (h Habit) StreakInput(today Date, logs []HabitLog) StreakInput {
+	return StreakInput{Type: h.Type, Today: today, CreatedOn: h.CreatedOn, Logs: logs, Schedule: h.Schedule}
 }
 
 type HabitLog struct {
@@ -110,4 +117,5 @@ type Goal struct {
 	HabitName      string
 	HabitType      HabitType
 	HabitCreatedOn Date
+	HabitSchedule  Schedule
 }
