@@ -92,7 +92,10 @@ async function toggleDay(cell: DayCell) {
 
 async function save(input: HabitInput) {
   const updated = await form.submit(() =>
-    store.update(props.id, { name: input.name, description: input.description, color: input.color, icon: input.icon }),
+    store.update(props.id, {
+      name: input.name, description: input.description, color: input.color, icon: input.icon,
+      reminderTime: input.reminderTime,
+    }),
   );
   if (updated) {
     habit.value = updated;

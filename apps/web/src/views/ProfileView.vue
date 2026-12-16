@@ -7,6 +7,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import FormField from '@/components/FormField.vue';
 import { useForm } from '@/composables/useForm';
 import { useOnline } from '@/composables/useOnline';
+import { usePush } from '@/composables/usePush';
 import { useToast } from '@/composables/useToast';
 import { LOCALES, setLocale, type Locale } from '@/i18n';
 import { useAuthStore } from '@/stores/auth';
@@ -20,6 +21,20 @@ const { t, locale } = useI18n();
 
 function chooseLocale(code: Locale) {
   setLocale(code);
+  // Reminders are worded on the server, so it needs to know too.
+  void auth.syncDevice();
+}
+
+const push = usePush();
+const pushForm = useForm();
+
+async function togglePush() {
+  await pushForm.submit(() => (push.state.value === 'on' ? push.disable() : push.enable()));
+}
+
+async function sendTestPush() {
+  const res = await pushForm.submit(() => push.sendTest());
+  if (res) toast.show(t('profile.remindersTestSent'), 'success');
 }
 
 const profileForm = useForm();
@@ -99,6 +114,32 @@ async function deleteAccount() {
       <button type="submit" class="btn btn--primary" :disabled="profileForm.busy.value || !online">{{ t('common.save') }}</button>
     </form>
 
+    <section class="card stack" aria-labelledby="reminders-title">
+      <h2 id="reminders-title">{{ t('profile.reminders') }}</h2>
+      <p class="small muted">{{ t('profile.remindersBody') }}</p>
+
+      <p v-if="push.state.value === 'needs-install'" class="small">{{ t('profile.remindersInstall') }}</p>
+      <p v-else-if="push.state.value === 'denied'" class="alert">{{ t('profile.remindersDenied') }}</p>
+      <p v-else-if="push.state.value === 'unsupported'" class="small muted">{{ t('profile.remindersUnsupported') }}</p>
+      <template v-else-if="push.state.value !== 'loading'">
+        <p class="small" :class="{ 'reminders-on': push.state.value === 'on' }">
+          <AppIcon name="bell" :size="14" />
+          {{ push.state.value === 'on' ? t('profile.remindersOn') : t('profile.remindersOff') }}
+        </p>
+        <p v-if="pushForm.formError.value" class="alert">{{ pushForm.formError.value }}</p>
+        <div class="row">
+          <button type="button" class="btn" :class="{ 'btn--primary': push.state.value === 'off' }"
+            :disabled="pushForm.busy.value || !online" @click="togglePush">
+            {{ push.state.value === 'on' ? t('profile.remindersDisable') : t('profile.remindersEnable') }}
+          </button>
+          <button v-if="push.state.value === 'on'" type="button" class="btn btn--ghost"
+            :disabled="pushForm.busy.value || !online" @click="sendTestPush">
+            {{ t('profile.remindersTest') }}
+          </button>
+        </div>
+      </template>
+    </section>
+
     <section class="card stack" aria-labelledby="language-title">
       <h2 id="language-title">{{ t('profile.language') }}</h2>
       <div class="segmented" role="group" :aria-label="t('profile.language')">
@@ -171,4 +212,5 @@ async function deleteAccount() {
 .archived { color: inherit; text-decoration: none; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .danger { color: var(--danger); }
 .center { text-align: center; }
+.reminders-on { color: var(--build); font-weight: 600; }
 </style>
