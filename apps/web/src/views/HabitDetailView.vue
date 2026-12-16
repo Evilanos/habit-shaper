@@ -52,8 +52,9 @@ async function load() {
 watch([() => props.id, today], load, { immediate: true });
 
 const isBuild = computed(() => habit.value?.type === 'build');
+const weeklyHabit = computed(() => habit.value?.stats.streakUnit === 'weeks');
 const weeks = computed(() =>
-  habit.value ? buildWeeks({ today: today.value, createdOn: habit.value.createdOn, logs: logs.value, weeks: WEEKS }) : [],
+  habit.value ? buildWeeks({ today: today.value, createdOn: habit.value.createdOn, logs: logs.value, weeks: WEEKS, schedule: habit.value.schedule }) : [],
 );
 const slips = computed(() => [...logs.value].filter((l) => l.status === 'relapsed').reverse().slice(0, 8));
 
@@ -94,7 +95,7 @@ async function save(input: HabitInput) {
   const updated = await form.submit(() =>
     store.update(props.id, {
       name: input.name, description: input.description, color: input.color, icon: input.icon,
-      reminderTime: input.reminderTime,
+      reminderTime: input.reminderTime, schedule: input.schedule,
     }),
   );
   if (updated) {
@@ -155,16 +156,17 @@ async function remove() {
       <div class="tiles">
         <div class="tile card">
           <span class="tile__value">{{ habit.stats.currentStreak }}</span>
-          <span class="tile__label">{{ isBuild ? t('detail.currentStreak') : t('detail.daysClean') }}</span>
+          <span class="tile__label">{{ !isBuild ? t('detail.daysClean') : weeklyHabit ? t('detail.weekStreak') : t('detail.currentStreak') }}</span>
         </div>
         <div class="tile card">
           <span class="tile__value">{{ habit.stats.longestStreak }}</span>
-          <span class="tile__label">{{ t('detail.bestRun') }}</span>
+          <span class="tile__label">{{ weeklyHabit ? t('detail.bestWeeks') : t('detail.bestRun') }}</span>
         </div>
         <div class="tile card">
           <span class="tile__value">{{ percent(habit.stats.weeklyCompletionRate) }}</span>
           <span class="tile__label">
-            {{ habit.stats.weeklyCompletedDays }}/{{ habit.stats.weeklyWindowDays }} {{ isBuild ? t('detail.done') : t('detail.clean') }}
+            <template v-if="weeklyHabit">{{ t('habit.thisWeek', { done: habit.stats.weeklyCompletedDays, target: habit.stats.weeklyWindowDays }) }}</template>
+            <template v-else>{{ habit.stats.weeklyCompletedDays }}/{{ habit.stats.weeklyWindowDays }} {{ isBuild ? t('detail.done') : t('detail.clean') }}</template>
           </span>
         </div>
       </div>
@@ -190,6 +192,7 @@ async function remove() {
                 'is-marked': cell.marked,
                 'is-today': cell.isToday,
                 'is-off': cell.isFuture || cell.isBeforeStart,
+                'is-rest': cell.isRest && !cell.isFuture && !cell.isBeforeStart,
                 'is-busy': busyDay === cell.date,
                 [`cell--${habit.type}`]: true,
               }"
@@ -282,6 +285,10 @@ async function remove() {
 .cell--break.is-marked { background: var(--break); }
 .cell--break:not(.is-marked):not(.is-off) { background: var(--build-soft); }
 .cell.is-today { box-shadow: 0 0 0 2px var(--text); }
+/* A day off: hatched, so it reads as "not expected" rather than "missed". */
+.cell.is-rest:not(.is-marked) {
+  background: repeating-linear-gradient(45deg, var(--surface-muted) 0 3px, transparent 3px 6px);
+}
 .cell.is-busy { opacity: 0.4; }
 .cell.cell--legend { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-3); }

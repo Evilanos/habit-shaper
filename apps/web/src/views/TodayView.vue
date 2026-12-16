@@ -35,8 +35,11 @@ watch(online, (isOnline) => isOnline && void store.load(true));
 
 const building = computed(() => store.active.filter((h) => h.type === 'build'));
 const breaking = computed(() => store.active.filter((h) => h.type === 'break'));
-const progress = computed(() => (store.active.length ? store.doneToday / store.active.length : 0));
-const allDone = computed(() => store.active.length > 0 && store.doneToday === store.active.length);
+// Only habits due today count: a weekday habit's day off or a weekly
+// target already met is neither done nor missed today.
+const due = computed(() => store.dueToday.length);
+const progress = computed(() => (due.value ? store.doneToday / due.value : 1));
+const allDone = computed(() => due.value > 0 && store.doneToday === due.value);
 
 async function toggle(habit: Habit) {
   // Logging a slip deserves a beat of intent and an optional note; undoing
@@ -98,13 +101,13 @@ async function createHabit(input: HabitInput) {
     </header>
 
     <div v-if="store.active.length" class="summary card">
-      <ProgressRing :value="progress" :label="t('today.onTrackLabel', { done: store.doneToday, total: store.active.length })">
-        <strong>{{ store.doneToday }}/{{ store.active.length }}</strong>
+      <ProgressRing :value="progress" :label="t('today.onTrackLabel', { done: store.doneToday, total: due })">
+        <strong>{{ store.doneToday }}/{{ due }}</strong>
       </ProgressRing>
       <div>
-        <h2>{{ allDone ? t('today.allDoneTitle') : t('today.onTrackTitle') }}</h2>
+        <h2>{{ !due ? t('today.restTitle') : allDone ? t('today.allDoneTitle') : t('today.onTrackTitle') }}</h2>
         <p class="muted small">
-          {{ allDone ? t('today.allDoneBody') : t('today.explainer') }}
+          {{ !due ? t('today.restBody') : allDone ? t('today.allDoneBody') : t('today.explainer') }}
         </p>
       </div>
     </div>

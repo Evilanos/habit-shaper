@@ -16,7 +16,7 @@ const error = ref<string | null>(null);
 /** The bar being inspected; tap-friendly, so it works without hover on phones. */
 const focused = ref<InsightDay | null>(null);
 const showTable = ref(false);
-const { t, days: dayCount, date, weekday, percent } = useFormat();
+const { t, days: dayCount, units, date, weekday, percent } = useFormat();
 
 async function load() {
   loading.value = true;
@@ -150,7 +150,7 @@ const sortedHabits = computed(() => [...(data.value?.habits ?? [])].sort((a, b) 
                   <span class="meter"><span class="meter__fill" :style="{ width: pct(h.rate) }" /></span>
                   <span class="small muted">
                     {{ t('insights.habitLine', {
-                      done: h.doneDays, days: dayCount(h.trackedDays),
+                      done: h.doneDays, days: units(h.trackedDays, h.unit),
                       verb: h.type === 'build' ? t('detail.done') : t('detail.clean'),
                       streak: h.currentStreak, best: h.longestStreak,
                     }) }}

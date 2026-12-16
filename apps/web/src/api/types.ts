@@ -37,6 +37,21 @@ export interface HabitStats {
   /** 7 once the habit is a week old, its lifetime before that. Render this, never a literal 7. */
   weeklyWindowDays: number;
   lastRelapseDate: IsoDate | null;
+  /** "weeks" for a weekly habit; streaks and goal targets are counted in it. */
+  streakUnit: StreakUnit;
+  /** Part of today's plan: false on a day off, or once a weekly target is met. */
+  scheduledToday: boolean;
+}
+
+export type StreakUnit = 'days' | 'weeks';
+
+export type ScheduleKind = 'daily' | 'weekdays' | 'weekly';
+
+/** Which days a build habit is expected on. Weekdays: Monday = 0. */
+export interface Schedule {
+  kind: ScheduleKind;
+  days: number[];
+  perWeek: number | null;
 }
 
 export interface HabitLog {
@@ -57,6 +72,7 @@ export interface Habit {
   createdOn: IsoDate;
   /** Daily reminder, "HH:MM" local time, or null. */
   reminderTime: string | null;
+  schedule: Schedule;
   archivedAt: string | null;
   createdAt: string;
   todayLog: HabitLog | null;
@@ -79,6 +95,8 @@ export interface Goal {
   progressRate: number | null;
   /** First day the target was reached since the goal was set; derived from history. */
   achievedOn: IsoDate | null;
+  /** The habit's streak unit; targetDays and progressDays are counted in it. */
+  streakUnit: StreakUnit;
   createdOn: IsoDate;
   createdAt: string;
 }
@@ -96,6 +114,8 @@ export interface HabitInsight {
   type: HabitType;
   color: string | null;
   icon: string | null;
+  /** "weeks" for a weekly habit, whose tracked/done figures then count weeks. */
+  unit: StreakUnit;
   trackedDays: number;
   doneDays: number;
   rate: number;
@@ -127,6 +147,7 @@ export interface HabitInput {
   color: string | null;
   icon: string | null;
   reminderTime: string | null;
+  schedule: Schedule;
 }
 
 export type HabitPatch = Partial<Omit<HabitInput, 'type'>> & { archived?: boolean };

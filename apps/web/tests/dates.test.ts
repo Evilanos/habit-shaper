@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { daysBetween, localToday, shiftDays, shortDate, startOfWeek, weekday, weekdayLabel } from '@/lib/dates';
-import { buildWeeks, isEditable } from '@/lib/weeks';
+import { buildWeeks, isEditable, isScheduled } from '@/lib/weeks';
 
 describe('dates', () => {
   it('reads today in the device timezone, not UTC', () => {
@@ -31,6 +31,21 @@ describe('dates', () => {
     expect(shortDate('2026-12-01', undefined, 'id')).toBe('1 Des');
     expect(weekdayLabel('2026-12-14')).toBe('Mon');
     expect(weekdayLabel('2026-12-14', 'id')).toBe('Sen');
+  });
+});
+
+describe('schedules in the grid', () => {
+  const monFri = { kind: 'weekdays' as const, days: [0, 1, 2, 3, 4], perWeek: null };
+
+  it("marks a weekday habit's days off as rest days", () => {
+    const cells = buildWeeks({ today: '2026-12-16', createdOn: '2026-12-01', logs: [], weeks: 1, schedule: monFri })[0]!.days;
+    expect(cells.map((c) => c.isRest)).toEqual([false, false, false, false, false, true, true]);
+  });
+
+  it('treats daily and weekly habits as expected any day', () => {
+    expect(isScheduled(undefined, '2026-12-13')).toBe(true);
+    expect(isScheduled({ kind: 'weekly', days: [], perWeek: 3 }, '2026-12-13')).toBe(true);
+    expect(isScheduled(monFri, '2026-12-13')).toBe(false);
   });
 });
 

@@ -13,10 +13,14 @@ const stats = computed(() => props.habit.stats);
 const accent = computed(() => props.habit.color ?? (isBuild.value ? 'var(--build)' : 'var(--break)'));
 
 const { t, days, relative } = useFormat();
+const weeklyHabit = computed(() => props.habit.stats.streakUnit === 'weeks');
+/** Not part of today's plan: a day off, or a weekly target already met. */
+const offToday = computed(() => isBuild.value && !stats.value.scheduledToday && !marked.value);
 
 const headline = computed(() => {
   const n = stats.value.currentStreak;
-  return { value: n, label: isBuild.value ? t('habit.dayStreak') : t('habit.daysClean', n) };
+  if (!isBuild.value) return { value: n, label: t('habit.daysClean', n) };
+  return { value: n, label: weeklyHabit.value ? t('habit.weekStreak', n) : t('habit.dayStreak') };
 });
 
 /**
@@ -27,6 +31,7 @@ const headline = computed(() => {
 const status = computed(() => {
   if (isBuild.value) {
     if (marked.value) return t('habit.doneToday');
+    if (offToday.value) return weeklyHabit.value ? t('habit.weekMet') : t('habit.dayOff');
     return stats.value.currentStreak > 0 ? t('habit.keepAlive') : t('habit.notDone');
   }
   if (marked.value) return t('habit.slippedToday');
@@ -37,6 +42,7 @@ const status = computed(() => {
 
 const weekly = computed(() => {
   const s = stats.value;
+  if (weeklyHabit.value) return t('habit.thisWeek', { done: s.weeklyCompletedDays, target: s.weeklyWindowDays });
   const values = { done: s.weeklyCompletedDays, window: days(s.weeklyWindowDays) };
   return isBuild.value ? t('habit.weeklyDone', values) : t('habit.weeklyClean', values);
 });
@@ -49,7 +55,7 @@ const actionLabel = computed(() => {
 </script>
 
 <template>
-  <article class="habit" :class="[`habit--${habit.type}`, { 'is-marked': marked }]" :style="{ '--accent': accent }">
+  <article class="habit" :class="[`habit--${habit.type}`, { 'is-marked': marked, 'is-off': offToday }]" :style="{ '--accent': accent }">
     <RouterLink :to="{ name: 'habit', params: { id: habit.id } }" class="habit__body">
       <span class="habit__icon" aria-hidden="true">{{ habit.icon || (isBuild ? '🌱' : '✋') }}</span>
       <span class="habit__text">
@@ -98,6 +104,8 @@ const actionLabel = computed(() => {
 }
 .habit--build.is-marked { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .habit--break.is-marked { border-color: color-mix(in srgb, var(--break) 45%, transparent); }
+/* A day off is calm, not a warning: the card recedes but stays tappable. */
+.habit.is-off { opacity: 0.6; box-shadow: none; }
 
 .habit__body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3); color: inherit; text-decoration: none; }
 .habit__icon {

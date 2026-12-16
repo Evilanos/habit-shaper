@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
-import type { Habit, HabitInput, HabitType } from '@/api/types';
+import { computed, reactive } from 'vue';
+import type { Habit, HabitInput, HabitType, Schedule, ScheduleKind } from '@/api/types';
 import { useI18n } from 'vue-i18n';
 import FormField from './FormField.vue';
 
@@ -25,7 +25,24 @@ const form = reactive({
   color: props.habit?.color ?? COLORS[0]!,
   icon: props.habit?.icon ?? '',
   reminderTime: props.habit?.reminderTime ?? '',
+  scheduleKind: (props.habit?.schedule.kind ?? 'daily') as ScheduleKind,
+  // Sensible starting points when switching kind: Mon–Fri, and 3 a week.
+  days: props.habit?.schedule.kind === 'weekdays' ? [...props.habit.schedule.days] : [0, 1, 2, 3, 4],
+  perWeek: props.habit?.schedule.perWeek ?? 3,
 });
+
+const weekdayNames = computed(() => t('habitForm.weekdayNames').split(','));
+
+function toggleDay(d: number) {
+  form.days = form.days.includes(d) ? form.days.filter((x) => x !== d) : [...form.days, d].sort();
+}
+
+/** Break habits are always daily: "stop smoking 3 times a week" is not a thing. */
+function schedule(): Schedule {
+  if (form.type === 'break' || form.scheduleKind === 'daily') return { kind: 'daily', days: [], perWeek: null };
+  if (form.scheduleKind === 'weekly') return { kind: 'weekly', days: [], perWeek: form.perWeek };
+  return { kind: 'weekdays', days: form.days, perWeek: null };
+}
 
 function onSubmit() {
   emit('submit', {
@@ -35,6 +52,7 @@ function onSubmit() {
     color: form.color,
     icon: form.icon || null,
     reminderTime: form.reminderTime || null,
+    schedule: schedule(),
   });
 }
 </script>
@@ -84,6 +102,25 @@ function onSubmit() {
       <p v-if="errors.color" class="field__error">{{ errors.color }}</p>
     </div>
 
+    <fieldset v-if="form.type === 'build'" class="schedule">
+      <legend class="field__label">{{ t('habitForm.schedule') }}</legend>
+      <div class="segmented" role="group" :aria-label="t('habitForm.schedule')">
+        <button v-for="k in (['daily', 'weekdays', 'weekly'] as const)" :key="k" type="button"
+          :aria-pressed="form.scheduleKind === k" @click="form.scheduleKind = k">{{ t('habitForm.kind_' + k) }}</button>
+      </div>
+      <div v-if="form.scheduleKind === 'weekdays'" class="days" role="group" :aria-label="t('habitForm.whichDays')">
+        <button v-for="(name, d) in weekdayNames" :key="d" type="button" class="days__day"
+          :aria-pressed="form.days.includes(d)" @click="toggleDay(d)">{{ name }}</button>
+      </div>
+      <div v-if="form.scheduleKind === 'weekly'" class="row">
+        <button type="button" class="btn btn--icon" :aria-label="t('habitForm.fewer')" :disabled="form.perWeek <= 1" @click="form.perWeek--">−</button>
+        <strong class="per-week">{{ t('habitForm.perWeek', { n: form.perWeek }) }}</strong>
+        <button type="button" class="btn btn--icon" :aria-label="t('habitForm.more')" :disabled="form.perWeek >= 6" @click="form.perWeek++">+</button>
+      </div>
+      <p class="field__hint">{{ t('habitForm.scheduleHint_' + form.scheduleKind) }}</p>
+      <p v-if="errors.schedule" class="field__error">{{ errors.schedule }}</p>
+    </fieldset>
+
     <FormField id="habit-reminder" :label="t('habitForm.reminder')" :hint="t('habitForm.reminderHint')"
       :error="errors.reminderTime" v-slot="{ describedby, invalid }">
       <input id="habit-reminder" v-model="form.reminderTime" class="input" type="time" step="60"
@@ -101,7 +138,14 @@ function onSubmit() {
 </template>
 
 <style scoped>
-.kind { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+.kind, .schedule { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); }
+.days__day {
+  min-height: 40px; border: 2px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text-muted); font: inherit; font-size: var(--text-xs); font-weight: 700; cursor: pointer;
+}
+.days__day[aria-pressed="true"] { border-color: var(--build); background: var(--build-soft); color: var(--build); }
+.per-week { flex: 1; text-align: center; }
 .kind__options { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .kind__option {
   display: grid; gap: 2px; padding: var(--space-3); cursor: pointer;

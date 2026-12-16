@@ -1,5 +1,5 @@
 import { useI18n } from 'vue-i18n';
-import type { IsoDate } from '@/api/types';
+import type { IsoDate, StreakUnit } from '@/api/types';
 import { daysBetween, shortDate, weekdayLabel } from '@/lib/dates';
 
 /**
@@ -13,6 +13,8 @@ export function useFormat() {
     t,
     /** "3 days" / "3 hari". */
     days: (n: number) => t('common.days', { n }, n),
+    /** "3 days" or "3 weeks", by a habit's streak unit. */
+    units: (n: number, unit: StreakUnit) => t(unit === 'weeks' ? 'common.weeks' : 'common.days', { n }, n),
     /** "12 Jun" / "12 Jun", with the year when it differs from `reference`. */
     date: (d: IsoDate, reference?: IsoDate) => shortDate(d, reference, locale.value),
     weekday: (d: IsoDate) => weekdayLabel(d, locale.value),

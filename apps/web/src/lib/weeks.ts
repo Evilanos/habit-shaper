@@ -1,5 +1,5 @@
-import type { HabitLog, IsoDate } from '@/api/types';
-import { daysBetween, shiftDays, startOfWeek } from './dates';
+import type { HabitLog, IsoDate, Schedule } from '@/api/types';
+import { daysBetween, shiftDays, startOfWeek, weekday } from './dates';
 
 /**
  * The history grid as a pure function of three dates and a set of logs, kept
@@ -19,6 +19,13 @@ export interface DayCell {
   isFuture: boolean;
   isToday: boolean;
   isBeforeStart: boolean;
+  /** Not one of a weekday habit's days. Still loggable, as an extra. */
+  isRest: boolean;
+}
+
+/** Whether a schedule expects the habit on `date` (weekly habits: any day). */
+export function isScheduled(schedule: Schedule | undefined, date: IsoDate): boolean {
+  return schedule?.kind !== 'weekdays' || schedule.days.includes(weekday(date));
 }
 
 export interface WeekColumn {
@@ -31,8 +38,9 @@ export function buildWeeks(params: {
   createdOn: IsoDate;
   logs: readonly HabitLog[];
   weeks: number;
+  schedule?: Schedule;
 }): WeekColumn[] {
-  const { today, createdOn, logs, weeks } = params;
+  const { today, createdOn, logs, weeks, schedule } = params;
   const marks = new Map(logs.map((l) => [l.date, l] as const));
   const firstMonday = shiftDays(startOfWeek(today), -DAYS_PER_WEEK * (weeks - 1));
 
@@ -51,6 +59,7 @@ export function buildWeeks(params: {
           isFuture: daysBetween(today, date) > 0,
           isToday: date === today,
           isBeforeStart: daysBetween(createdOn, date) < 0,
+          isRest: !isScheduled(schedule, date),
         };
       }),
     };
