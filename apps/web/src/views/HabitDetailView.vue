@@ -14,6 +14,7 @@ import { useToday } from '@/composables/useToday';
 import { useFormat } from '@/i18n/useFormat';
 import { shiftDays } from '@/lib/dates';
 import { buildWeeks, isEditable, type DayCell } from '@/lib/weeks';
+import type { DayOp } from '@/offline/outbox';
 import { useHabitsStore } from '@/stores/habits';
 
 const props = defineProps<{ id: number }>();
@@ -69,24 +70,20 @@ function cellLabel(cell: DayCell): string {
 /** Back-filling a forgotten day is the most common correction, so any past cell is one tap. */
 async function toggleDay(cell: DayCell) {
   const h = habit.value;
-  if (!h || !isEditable(cell, today.value) || busyDay.value || !online.value || h.archivedAt) return;
+  if (!h || !isEditable(cell, today.value) || busyDay.value || h.archivedAt) return;
   busyDay.value = cell.date;
   try {
-    if (cell.marked) {
-      const { stats } = await habitsApi.unmark(h.id, cell.date, today.value);
-      logs.value = logs.value.filter((l) => l.date !== cell.date);
-      h.stats = stats;
-      if (cell.isToday) h.todayLog = null;
-    } else {
-      // A past day of a measurable habit is corrected to "reached the target";
-      // finer amounts are logged from the Today screen.
-      const amount = h.target ? h.target.amount : undefined;
-      const { log, stats } = await habitsApi.mark(h.id, cell.date, today.value, { amount });
-      logs.value = [...logs.value, log];
-      h.stats = stats;
-      if (cell.isToday) h.todayLog = log;
-    }
-    store.replace({ ...h });
+    // A past day of a measurable habit is corrected to "reached the target";
+    // finer amounts are logged from the Today screen.
+    const op: DayOp = cell.marked
+      ? { kind: 'unmark' }
+      : { kind: 'mark', amount: h.target ? h.target.amount : undefined };
+    // Same path as the Today screen, so a correction made offline is queued too.
+    const result = await store.logDay(h, cell.date, op);
+    logs.value = [...logs.value.filter((l) => l.date !== cell.date), ...(result.log ? [result.log] : [])];
+    if (result.stats) h.stats = result.stats;
+    if (cell.isToday) h.todayLog = result.log;
+    if (result.queued) toast.show(t('today.savedOffline'), 'info');
   } catch (e) {
     toast.show(messageOf(e), 'error');
   } finally {
@@ -200,7 +197,7 @@ async function remove() {
                 'is-busy': busyDay === cell.date,
                 [`cell--${habit.type}`]: true,
               }"
-              :disabled="!isEditable(cell, today) || !online || !!habit.archivedAt"
+              :disabled="!isEditable(cell, today) || !!habit.archivedAt"
               :aria-pressed="cell.marked"
               :aria-label="cellLabel(cell)"
               :title="cell.note ?? undefined"

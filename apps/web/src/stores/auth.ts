@@ -4,6 +4,8 @@ import { setUnauthorizedHandler, tokenStore } from '@/api/client';
 import { authApi } from '@/api/endpoints';
 import type { AuthResponse, PublicUser } from '@/api/types';
 import { detachDevicePush } from '@/composables/usePush';
+import { outbox } from '@/offline/outbox';
+import { sendQueued } from '@/offline/send';
 import { currentLocale } from '@/i18n';
 
 /**
@@ -76,6 +78,13 @@ export const useAuthStore = defineStore('auth', () => {
     if (signingOut) return;
     signingOut = true;
     try {
+      const id = user.value?.id;
+      if (id !== undefined) {
+        // Last chance to send offline check-ins with this session; whatever
+        // is still unsent is dropped rather than left for the next account.
+        if (token.value && navigator.onLine) await outbox.flush(id, sendQueued).catch(() => undefined);
+        outbox.clearUser(id);
+      }
       if (token.value) await detachDevicePush();
     } finally {
       token.value = null;

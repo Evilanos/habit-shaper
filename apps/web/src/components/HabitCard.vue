@@ -5,7 +5,7 @@ import { useFormat } from '@/i18n/useFormat';
 import { isDone } from '@/lib/habit';
 import AppIcon from './AppIcon.vue';
 
-const props = defineProps<{ habit: Habit; today: string; busy: boolean; disabled: boolean }>();
+const props = defineProps<{ habit: Habit; today: string; busy: boolean; disabled?: boolean; unsynced?: boolean }>();
 const emit = defineEmits<{ toggle: [habit: Habit]; amount: [habit: Habit] }>();
 
 const isBuild = computed(() => props.habit.type === 'build');
@@ -70,6 +70,9 @@ const actionLabel = computed(() => {
         <span class="habit__name">{{ habit.name }}</span>
         <span class="habit__status">
           {{ status }}
+          <span v-if="unsynced" class="habit__unsynced" :title="t('habit.unsyncedHint')">
+            · <AppIcon name="cloud" :size="11" /> {{ t('habit.unsynced') }}
+          </span>
           <span v-if="habit.reminderTime" class="habit__reminder" :title="t('habit.reminderAt', { time: habit.reminderTime })">
             · <AppIcon name="bell" :size="11" /> {{ habit.reminderTime }}
           </span>
@@ -128,6 +131,7 @@ const actionLabel = computed(() => {
 .habit__name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .habit__status { font-size: var(--text-xs); color: var(--text-muted); }
 .habit__reminder { white-space: nowrap; }
+.habit__unsynced { white-space: nowrap; color: var(--gold); font-weight: 600; }
 .habit__reminder svg { vertical-align: -1px; }
 .habit__weekly { display: grid; grid-template-columns: minmax(48px, 90px) auto; align-items: center; gap: var(--space-2); margin-top: 2px; }
 .habit__weekly .meter { height: 6px; }

@@ -16,8 +16,13 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 
+  /**
+   * The request never reached the application: no network, or a gateway
+   * answering for an API that is down or restarting. Check-ins in this state
+   * are queued instead of rolled back.
+   */
   get isOffline(): boolean {
-    return this.code === 'OFFLINE';
+    return this.code === 'OFFLINE' || this.code === 'UNREACHABLE';
   }
 }
 
@@ -50,6 +55,13 @@ export function setUnauthorizedHandler(handler: () => void): void {
 
 type Query = Record<string, string | number | boolean | undefined | null>;
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) return AbortSignal.timeout(ms);
+  return undefined; // very old browsers: no timeout rather than no request
+}
+
 export async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
@@ -72,12 +84,21 @@ export async function request<T>(
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // A request that hangs (a dead connection, a server that never answers)
+      // is treated like being offline, so a check-in is queued instead of
+      // leaving a spinner up indefinitely.
+      signal: timeoutSignal(REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new ApiError(0, 'OFFLINE', translate('common.offlineError'));
   }
 
   if (response.status === 204) return undefined as T;
+
+  // nginx answers 502/503/504 itself when the API is down or restarting.
+  if (response.status === 502 || response.status === 503 || response.status === 504) {
+    throw new ApiError(response.status, 'UNREACHABLE', translate('common.unreachable'));
+  }
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
