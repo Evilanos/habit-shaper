@@ -15,11 +15,12 @@ import (
 )
 
 type Services struct {
-	Auth     *service.AuthService
-	Habits   *service.HabitService
-	Logs     *service.LogService
-	Goals    *service.GoalService
-	Insights *service.InsightService
+	Auth      *service.AuthService
+	Habits    *service.HabitService
+	Logs      *service.LogService
+	Goals     *service.GoalService
+	Insights  *service.InsightService
+	Reminders *service.ReminderService
 }
 
 // HealthChecker reports whether a dependency (the database) is reachable.
@@ -83,6 +84,12 @@ func (a *API) Handler() http.Handler {
 			r.Patch("/me", a.handleUpdateProfile)
 			r.Put("/me/password", a.handleChangePassword)
 			r.Post("/me/sessions/revoke", a.handleRevokeSessions)
+			r.Put("/me/device", a.handleUpdateDevice)
+
+			r.Get("/push/public-key", a.handlePushPublicKey)
+			r.Post("/push/subscriptions", a.handleSubscribe)
+			r.Delete("/push/subscriptions", a.handleUnsubscribe)
+			r.Post("/push/test", a.handlePushTest)
 			r.Delete("/me", a.handleDeleteAccount)
 
 			r.Get("/habits", a.handleListHabits)

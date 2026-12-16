@@ -45,6 +45,8 @@ func newHarness(t *testing.T) *harness {
 			Logs:     service.NewLogService(habits, store.Logs(), clock),
 			Goals:    service.NewGoalService(store.Goals(), habits, store.Logs(), clock),
 			Insights: service.NewInsightService(store.Habits(), store.Logs(), clock),
+			Reminders: service.NewReminderService(store.Reminders(), &countingSender{}, "test-public-key", clock,
+				slog.New(slog.NewTextHandler(io.Discard, nil))),
 		},
 		Tokens:        tokens,
 		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -420,6 +422,66 @@ func TestSignOutEverywhere(t *testing.T) {
 	}
 	if res := h.do("GET", "/api/auth/me", r.body["token"].(string), nil); res.status != 200 {
 		t.Fatalf("the device that revoked lost its own session: %d", res.status)
+	}
+}
+
+type countingSender struct{ n int }
+
+func (c *countingSender) Send(context.Context, domain.PushSubscription, []byte) error {
+	c.n++
+	return nil
+}
+
+func TestRemindersAPI(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+
+	if r := h.do("GET", "/api/push/public-key", token, nil); r.body["publicKey"] != "test-public-key" {
+		t.Fatalf("public key: %v", r.body)
+	}
+
+	// The device reports its zone and language; nonsense is refused.
+	if r := h.do("PUT", "/api/me/device", token, map[string]any{"timezone": "Mars/Olympus", "locale": "xx"}); r.status != 400 ||
+		r.field("timezone") == "" || r.field("locale") == "" {
+		t.Fatalf("bad device: %d %v", r.status, r.body)
+	}
+	if r := h.do("PUT", "/api/me/device", token, map[string]any{"timezone": "Asia/Jakarta", "locale": "id"}); r.status != 200 ||
+		r.body["timezone"] != "Asia/Jakarta" || r.body["locale"] != "id" {
+		t.Fatalf("device: %d %v", r.status, r.body)
+	}
+
+	// A reminder time is set, validated and cleared through the habit itself.
+	created := h.do("POST", "/api/habits?date="+today, token, map[string]any{"name": "Run", "type": "build", "reminderTime": "06:30"})
+	if created.status != 201 || created.body["reminderTime"] != "06:30" {
+		t.Fatalf("create with reminder: %d %v", created.status, created.body)
+	}
+	habitPath := "/api/habits/" + id(int64(created.body["id"].(float64))) + "?date=" + today
+	if r := h.do("PATCH", habitPath, token, map[string]any{"reminderTime": "25:00"}); r.status != 400 || r.field("reminderTime") == "" {
+		t.Fatalf("invalid time accepted: %d %v", r.status, r.body)
+	}
+	if r := h.do("PATCH", habitPath, token, map[string]any{"reminderTime": nil}); r.status != 200 || r.body["reminderTime"] != nil {
+		t.Fatalf("clearing the reminder: %d %v", r.status, r.body)
+	}
+
+	// Test push needs a device; then it reaches it.
+	if r := h.do("POST", "/api/push/test", token, nil); r.status != 409 {
+		t.Fatalf("test push without a device: %d", r.status)
+	}
+	sub := map[string]any{"endpoint": "https://push.example/abc", "keys": map[string]any{"p256dh": "k", "auth": "a"}}
+	if r := h.do("POST", "/api/push/subscriptions", token, sub); r.status != 204 {
+		t.Fatalf("subscribe: %d %v", r.status, r.body)
+	}
+	if r := h.do("POST", "/api/push/test", token, nil); r.status != 200 || r.body["delivered"].(float64) != 1 {
+		t.Fatalf("test push: %d %v", r.status, r.body)
+	}
+	if r := h.do("POST", "/api/push/subscriptions", token, map[string]any{"endpoint": "http://evil.example", "keys": map[string]any{"p256dh": "k", "auth": "a"}}); r.status != 400 {
+		t.Fatalf("plain-http endpoint accepted: %d", r.status)
+	}
+	if r := h.do("DELETE", "/api/push/subscriptions", token, map[string]any{"endpoint": "https://push.example/abc"}); r.status != 204 {
+		t.Fatalf("unsubscribe: %d", r.status)
+	}
+	if r := h.do("POST", "/api/push/test", token, nil); r.status != 409 {
+		t.Fatalf("still subscribed after unsubscribing: %d", r.status)
 	}
 }
 

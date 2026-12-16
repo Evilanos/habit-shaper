@@ -143,6 +143,31 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID int64, in Chang
 	return s.issue(updated)
 }
 
+type DeviceInput struct {
+	Timezone string
+	Locale   string
+}
+
+// UpdateDevice records the timezone and language the user's device reports,
+// so reminders go out at their local time, in their language.
+func (s *AuthService) UpdateDevice(ctx context.Context, userID int64, in DeviceInput) (domain.User, error) {
+	errs := fieldErrors{}
+	// The embedded tz database (time/tzdata) is the source of truth: a zone
+	// Go cannot load would also break the scheduler's query.
+	if in.Timezone == "" || len(in.Timezone) > 64 {
+		errs.add("timezone", "Unknown timezone")
+	} else if _, err := time.LoadLocation(in.Timezone); err != nil {
+		errs.add("timezone", "Unknown timezone")
+	}
+	if in.Locale != "en" && in.Locale != "id" {
+		errs.add("locale", "Unsupported language")
+	}
+	if err := errs.err(); err != nil {
+		return domain.User{}, err
+	}
+	return s.users.UpdateDevice(ctx, userID, in.Timezone, in.Locale)
+}
+
 // RevokeOtherSessions signs the user out on every device, then hands the
 // calling device a fresh session.
 func (s *AuthService) RevokeOtherSessions(ctx context.Context, userID int64) (AuthResult, error) {

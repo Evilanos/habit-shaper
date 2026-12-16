@@ -56,6 +56,11 @@ type User struct {
 	// TokenVersion is embedded in every session token. A token whose version
 	// no longer matches has been revoked.
 	TokenVersion int
+	// Timezone (IANA, e.g. "Asia/Jakarta") and Locale ("id", "en") are
+	// reported by the user's device. The server needs them to send a
+	// reminder at the user's 07:00, worded in their language.
+	Timezone string
+	Locale   string
 }
 
 type Habit struct {
@@ -73,6 +78,9 @@ type Habit struct {
 	// window, so it is stored as the client's day rather than derived from a
 	// UTC timestamp that may land on a different day.
 	CreatedOn Date
+	// ReminderTime is the local wall-clock time of the daily reminder, as
+	// "HH:MM", or nil for none.
+	ReminderTime *string
 }
 
 type HabitLog struct {

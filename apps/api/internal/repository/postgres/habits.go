@@ -15,7 +15,9 @@ type HabitRepo struct{ db *pgxpool.Pool }
 
 func NewHabitRepo(db *pgxpool.Pool) *HabitRepo { return &HabitRepo{db: db} }
 
-const habitColumns = `id, user_id, name, type, description, color, icon, created_on, archived_at, created_at`
+// reminder_time is read back as "HH:MM" text, the same shape the API speaks.
+const habitColumns = `id, user_id, name, type, description, color, icon, created_on, archived_at, created_at,
+	to_char(reminder_time, 'HH24:MI')`
 
 func scanHabit(row rowScanner) (domain.Habit, error) {
 	var (
@@ -23,7 +25,7 @@ func scanHabit(row rowScanner) (domain.Habit, error) {
 		createdOn time.Time
 	)
 	err := row.Scan(&h.ID, &h.UserID, &h.Name, &h.Type, &h.Description, &h.Color, &h.Icon,
-		&createdOn, &h.ArchivedAt, &h.CreatedAt)
+		&createdOn, &h.ArchivedAt, &h.CreatedAt, &h.ReminderTime)
 	h.CreatedOn = domain.DateOf(createdOn)
 	return h, translate(err)
 }
@@ -59,9 +61,9 @@ func (r *HabitRepo) Get(ctx context.Context, userID, habitID int64) (domain.Habi
 
 func (r *HabitRepo) Create(ctx context.Context, h domain.Habit) (domain.Habit, error) {
 	return scanHabit(r.db.QueryRow(ctx,
-		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+habitColumns,
-		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time()))
+		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on, reminder_time)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time) RETURNING `+habitColumns,
+		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time(), h.ReminderTime))
 }
 
 func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service.HabitPatch) (domain.Habit, error) {
@@ -77,6 +79,9 @@ func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service
 	}
 	if p.Icon.Set {
 		b.set("icon", p.Icon.Value)
+	}
+	if p.ReminderTime.Set {
+		b.setCast("reminder_time", p.ReminderTime.Value, "time")
 	}
 	if p.Archived.Set {
 		if p.Archived.Value {

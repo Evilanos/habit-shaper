@@ -13,9 +13,15 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// Embeds the IANA tz database: the distroless image has none, and the
+	// scheduler must resolve zones such as Asia/Jakarta.
+	_ "time/tzdata"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/habitshaper/api/internal/config"
 	"github.com/habitshaper/api/internal/platform/security"
+	"github.com/habitshaper/api/internal/platform/webpush"
 	"github.com/habitshaper/api/internal/repository/postgres"
 	"github.com/habitshaper/api/internal/seed"
 	"github.com/habitshaper/api/internal/service"
@@ -69,14 +75,25 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	vapid, err := loadVAPID(ctx, cfg, pool)
+	if err != nil {
+		return fmt.Errorf("vapid keys: %w", err)
+	}
+	reminderSvc := service.NewReminderService(postgres.NewReminderRepo(pool),
+		webpush.NewSender(vapid, cfg.VAPIDSubject), vapid.Public, clock, log)
+	if cfg.RemindersEnabled {
+		go reminderSvc.Run(ctx)
+	}
+
 	habitSvc := service.NewHabitService(habits, logs, clock)
 	api := httpapi.New(httpapi.Options{
 		Services: httpapi.Services{
-			Auth:     service.NewAuthService(users, hasher, tokens),
-			Habits:   habitSvc,
-			Logs:     service.NewLogService(habitSvc, logs, clock),
-			Goals:    service.NewGoalService(goals, habitSvc, logs, clock),
-			Insights: service.NewInsightService(habits, logs, clock),
+			Auth:      service.NewAuthService(users, hasher, tokens),
+			Habits:    habitSvc,
+			Logs:      service.NewLogService(habitSvc, logs, clock),
+			Goals:     service.NewGoalService(goals, habitSvc, logs, clock),
+			Insights:  service.NewInsightService(habits, logs, clock),
+			Reminders: reminderSvc,
 		},
 		Tokens:         tokens,
 		Health:         pool.Ping,
@@ -112,6 +129,19 @@ func run(log *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// loadVAPID prefers keys from the environment; otherwise it uses the pair
+// stored in the database, generating it on the very first boot.
+func loadVAPID(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (webpush.Keys, error) {
+	if cfg.VAPIDPublicKey != "" {
+		return webpush.Keys{Public: cfg.VAPIDPublicKey, Private: cfg.VAPIDPrivateKey}, nil
+	}
+	stored, err := postgres.LoadOrCreateSetting(ctx, pool, "vapid_keys", webpush.GenerateKeys)
+	if err != nil {
+		return webpush.Keys{}, err
+	}
+	return webpush.ParseKeys(stored)
 }
 
 func healthcheck() int {

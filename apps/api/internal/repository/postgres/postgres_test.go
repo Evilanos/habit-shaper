@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -265,6 +266,88 @@ func TestLogs(t *testing.T) {
 	}
 	if after, _ := r.logs.ListForHabits(ctx, owner.ID, []int64{h.ID}, service.LogRange{}); len(after) != 2 {
 		t.Fatalf("delete left %d rows, want 2", len(after))
+	}
+}
+
+func TestClaimDueReminders(t *testing.T) {
+	r := newRepos()
+	reminders := postgres.NewReminderRepo(pool)
+	jakarta, _ := time.LoadLocation("Asia/Jakarta")
+	at := func(s string) time.Time { tm, _ := time.ParseInLocation("2006-01-02 15:04", s, jakarta); return tm }
+
+	u := user(t, r)
+	if _, err := r.users.UpdateDevice(ctx, u.ID, "Asia/Jakarta", "id"); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string, kind domain.HabitType, clock string) domain.Habit {
+		h, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: name, Type: kind,
+			CreatedOn: domain.MustParseDate("2026-06-01"), ReminderTime: &clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	morning := mk("Meditasi", domain.HabitBuild, "07:00")
+	done := mk("Baca", domain.HabitBuild, "07:00")
+	night := mk("Rokok", domain.HabitBreak, "23:58")
+	if morning.ReminderTime == nil || *morning.ReminderTime != "07:00" {
+		t.Fatalf("reminder_time round trip: %v", morning.ReminderTime)
+	}
+	if _, err := r.logs.Upsert(ctx, u.ID, domain.HabitLog{HabitID: done.ID, Date: domain.MustParseDate("2026-06-10"), Status: domain.LogCompleted}); err != nil {
+		t.Fatal(err)
+	}
+
+	claim := func(when time.Time) []domain.DueReminder {
+		t.Helper()
+		due, err := reminders.ClaimDue(ctx, when, 10*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return due
+	}
+
+	// No device subscribed yet: nothing is claimed, so nothing is lost.
+	if due := claim(at("2026-06-10 07:00")); len(due) != 0 {
+		t.Fatalf("claimed %d reminders for a user with no device", len(due))
+	}
+	if err := reminders.SaveSubscription(ctx, domain.PushSubscription{UserID: u.ID, Endpoint: "https://push.example/" + t.Name(), P256dh: "k", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+
+	due := claim(at("2026-06-10 07:05"))
+	if len(due) != 1 || due[0].HabitID != morning.ID || due[0].Locale != "id" || due[0].LocalDate.String() != "2026-06-10" {
+		t.Fatalf("07:05 Jakarta: %+v (the checked-off habit must be skipped)", due)
+	}
+	if again := claim(at("2026-06-10 07:06")); len(again) != 0 {
+		t.Fatalf("claimed the same reminder twice: %+v", again)
+	}
+
+	late := claim(at("2026-06-11 00:03"))
+	if len(late) != 1 || late[0].HabitID != night.ID || late[0].LocalDate.String() != "2026-06-10" {
+		t.Fatalf("23:58 reminder caught at 00:03 must belong to the previous day: %+v", late)
+	}
+
+	if _, err := r.habits.Update(ctx, u.ID, morning.ID, service.HabitPatch{ReminderTime: domain.Some[*string](nil)}); err != nil {
+		t.Fatal(err)
+	}
+	// Next morning: "Baca" (checked only yesterday) is due again; the cleared
+	// "Meditasi" must not be.
+	next := claim(at("2026-06-11 07:00"))
+	if len(next) != 1 || next[0].HabitID != done.ID {
+		t.Fatalf("next morning: %+v (only the still-scheduled habit should fire)", next)
+	}
+}
+
+func TestVAPIDSettingIsCreatedOnce(t *testing.T) {
+	calls := 0
+	gen := func() (string, error) { calls++; return "value-" + strconv.Itoa(calls), nil }
+	first, err := postgres.LoadOrCreateSetting(ctx, pool, "test_setting", gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _ := postgres.LoadOrCreateSetting(ctx, pool, "test_setting", gen)
+	if first != "value-1" || second != first || calls != 1 {
+		t.Fatalf("setting regenerated on second boot: %q then %q (%d calls)", first, second, calls)
 	}
 }
 

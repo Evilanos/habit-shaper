@@ -20,14 +20,24 @@ type Store struct {
 	habits map[int64]domain.Habit
 	logs   map[int64]domain.HabitLog
 	goals  map[int64]domain.Goal
+	subs   map[string]domain.PushSubscription
+	// delivered records claimed reminders, keyed by habit and local day.
+	delivered map[deliveryKey]bool
+}
+
+type deliveryKey struct {
+	habitID int64
+	day     domain.Date
 }
 
 func New() *Store {
 	return &Store{
-		users:  map[int64]domain.User{},
-		habits: map[int64]domain.Habit{},
-		logs:   map[int64]domain.HabitLog{},
-		goals:  map[int64]domain.Goal{},
+		users:     map[int64]domain.User{},
+		habits:    map[int64]domain.Habit{},
+		logs:      map[int64]domain.HabitLog{},
+		goals:     map[int64]domain.Goal{},
+		subs:      map[string]domain.PushSubscription{},
+		delivered: map[deliveryKey]bool{},
 	}
 }
 
@@ -35,10 +45,11 @@ func (s *Store) id() int64 { s.nextID++; return s.nextID }
 
 // Users returns the store as a UserRepository, and so on for each port, so
 // one Store can back every service in a test.
-func (s *Store) Users() service.UserRepository   { return (*users)(s) }
-func (s *Store) Habits() service.HabitRepository { return (*habits)(s) }
-func (s *Store) Logs() service.LogRepository     { return (*logs)(s) }
-func (s *Store) Goals() service.GoalRepository   { return (*goals)(s) }
+func (s *Store) Users() service.UserRepository         { return (*users)(s) }
+func (s *Store) Habits() service.HabitRepository       { return (*habits)(s) }
+func (s *Store) Logs() service.LogRepository           { return (*logs)(s) }
+func (s *Store) Goals() service.GoalRepository         { return (*goals)(s) }
+func (s *Store) Reminders() service.ReminderRepository { return (*reminders)(s) }
 
 type users Store
 
@@ -51,7 +62,7 @@ func (r *users) Create(_ context.Context, email, hash string, name *string) (dom
 			return domain.User{}, domain.ErrDuplicate
 		}
 	}
-	u := domain.User{ID: s.id(), Email: email, PasswordHash: hash, DisplayName: name, CreatedAt: time.Now()}
+	u := domain.User{ID: s.id(), Email: email, PasswordHash: hash, DisplayName: name, CreatedAt: time.Now(), Timezone: "UTC", Locale: "en"}
 	s.users[u.ID] = u
 	return u, nil
 }
@@ -94,6 +105,10 @@ func (r *users) UpdateDisplayName(_ context.Context, id int64, name *string) (do
 
 func (r *users) UpdatePassword(_ context.Context, id int64, hash string) (domain.User, error) {
 	return r.mutate(id, func(u *domain.User) { u.PasswordHash = hash; u.TokenVersion++ })
+}
+
+func (r *users) UpdateDevice(_ context.Context, id int64, timezone, locale string) (domain.User, error) {
+	return r.mutate(id, func(u *domain.User) { u.Timezone, u.Locale = timezone, locale })
 }
 
 func (r *users) RevokeSessions(_ context.Context, id int64) (domain.User, error) {
@@ -182,6 +197,9 @@ func (r *habits) Update(ctx context.Context, userID, habitID int64, p service.Ha
 	}
 	if p.Color.Set {
 		h.Color = p.Color.Value
+	}
+	if p.ReminderTime.Set {
+		h.ReminderTime = p.ReminderTime.Value
 	}
 	if p.Icon.Set {
 		h.Icon = p.Icon.Value

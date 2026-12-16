@@ -21,14 +21,17 @@ type CreateHabitInput struct {
 	Description *string
 	Color       *string
 	Icon        *string
+	// ReminderTime is "HH:MM" in the user's local time, or nil for none.
+	ReminderTime *string
 }
 
 type UpdateHabitInput struct {
-	Name        domain.Optional[string]
-	Description domain.Optional[*string]
-	Color       domain.Optional[*string]
-	Icon        domain.Optional[*string]
-	Archived    domain.Optional[bool]
+	Name         domain.Optional[string]
+	Description  domain.Optional[*string]
+	Color        domain.Optional[*string]
+	Icon         domain.Optional[*string]
+	Archived     domain.Optional[bool]
+	ReminderTime domain.Optional[*string]
 	// Type is accepted only so it can be refused with a clear reason: changing
 	// it would silently reinterpret every existing log.
 	Type domain.Optional[string]
@@ -94,13 +97,14 @@ func (s *HabitService) Create(ctx context.Context, userID int64, in CreateHabitI
 	desc := optionalText("description", in.Description, maxDescription, errs)
 	color := optionalColor(in.Color, errs)
 	icon := optionalText("icon", in.Icon, maxIcon, errs)
+	reminder := optionalClockTime(in.ReminderTime, errs)
 	if err := errs.err(); err != nil {
 		return HabitView{}, err
 	}
 
 	h, err := s.habits.Create(ctx, domain.Habit{
 		UserID: userID, Name: name, Type: in.Type, Description: desc,
-		Color: color, Icon: icon, CreatedOn: today,
+		Color: color, Icon: icon, CreatedOn: today, ReminderTime: reminder,
 	})
 	if err != nil {
 		return HabitView{}, err
@@ -128,6 +132,9 @@ func (s *HabitService) Update(ctx context.Context, userID, habitID int64, in Upd
 	}
 	if in.Icon.Set {
 		patch.Icon = domain.Some(optionalText("icon", in.Icon.Value, maxIcon, errs))
+	}
+	if in.ReminderTime.Set {
+		patch.ReminderTime = domain.Some(optionalClockTime(in.ReminderTime.Value, errs))
 	}
 	if err := errs.err(); err != nil {
 		return HabitView{}, err
