@@ -36,6 +36,8 @@ type HabitPatch struct {
 	Archived     domain.Optional[bool]
 	ReminderTime domain.Optional[*string]
 	Schedule     domain.Optional[domain.Schedule]
+	// Target changes re-derive the status of every amount already logged.
+	Target domain.Optional[*domain.Quantity]
 }
 
 type HabitRepository interface {

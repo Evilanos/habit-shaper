@@ -81,6 +81,14 @@ var indonesian = map[string]string{
 	"That habit does not exist":                                "Habit tersebut tidak ditemukan",
 	"That habit is archived":                                   "Habit tersebut diarsipkan",
 
+	// Amounts
+	"Habits to break have nothing to measure":  "Habit yang dihentikan tidak punya jumlah",
+	"Use a whole number between 1 and 100000":  "Gunakan bilangan bulat antara 1 sampai 100000",
+	"Use a whole number between 1 and 1000000": "Gunakan bilangan bulat antara 1 sampai 1000000",
+	"Give a short unit, such as ml or pages":   "Isi satuan singkat, seperti ml atau halaman",
+	"Enter how much you did":                   "Isi berapa banyak yang kamu lakukan",
+	"This habit is a simple check-in":          "Habit ini cukup dicentang",
+
 	// Schedules
 	"Habits to break are tracked every day": "Habit yang dihentikan dicatat setiap hari",
 	"Pick days of the week":                 "Pilih hari dalam seminggu",

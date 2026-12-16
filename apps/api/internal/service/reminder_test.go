@@ -124,6 +124,19 @@ func TestBuildHabitAlreadyDoneIsNotReminded(t *testing.T) {
 	}
 }
 
+func TestPartialProgressIsStillReminded(t *testing.T) {
+	f := newFixture(t, "en")
+	h := f.habit("Water", domain.HabitBuild, "18:00")
+	half := 1000
+	_, _ = f.store.Logs().Upsert(ctx, f.user.ID, domain.HabitLog{HabitID: h.ID, Date: domain.MustParseDate("2026-06-10"),
+		Status: domain.LogPartial, Amount: &half})
+
+	f.at("2026-06-10 18:00")
+	if f.tick() != 1 {
+		t.Fatalf("half a target is not done; the reminder should still go out")
+	}
+}
+
 func TestDueHabitsAreGroupedIntoOneNotification(t *testing.T) {
 	f := newFixture(t, "id")
 	f.habit("Meditasi", domain.HabitBuild, "07:00")

@@ -78,7 +78,7 @@ due AS (
     WHERE c.remind_at <= c.now_at
       AND c.remind_at > c.now_at - make_interval(secs => $2)
       AND NOT (c.type = 'build' AND EXISTS (
-          SELECT 1 FROM habit_logs l WHERE l.habit_id = c.habit_id AND l.log_date = c.local_date))
+          SELECT 1 FROM habit_logs l WHERE l.habit_id = c.habit_id AND l.log_date = c.local_date AND l.status = 'completed'))
       -- A weekday habit's day off (bit 0 = Monday, isodow 1 = Monday).
       AND (c.schedule_kind <> 'weekdays'
            OR (c.schedule_days & (1 << (extract(isodow FROM c.local_date)::int - 1))) <> 0)
@@ -87,7 +87,7 @@ due AS (
           SELECT count(*) FROM habit_logs l
           WHERE l.habit_id = c.habit_id
             AND l.log_date >= date_trunc('week', c.local_date)::date
-            AND l.log_date < c.local_date) < c.schedule_per_week)
+            AND l.log_date < c.local_date AND l.status = 'completed') < c.schedule_per_week)
 ),
 claimed AS (
     INSERT INTO reminder_deliveries (habit_id, local_date)

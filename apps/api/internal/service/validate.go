@@ -41,6 +41,9 @@ const (
 	maxGoalTitle    = 160
 	maxTargetDays   = 3650
 	maxBackfillDays = 365
+	maxTargetAmount = 100000
+	maxLogAmount    = 1000000
+	maxUnit         = 16
 )
 
 func normalizeEmail(raw string, errs fieldErrors) string {
@@ -132,6 +135,29 @@ func checkSchedule(t domain.HabitType, in *ScheduleInput, errs fieldErrors) doma
 	}
 	errs.add("schedule", "Unknown schedule")
 	return domain.Schedule{}
+}
+
+// checkTarget validates a measurable habit's daily target. Amounts are whole
+// numbers, so a target is written in the unit that makes it one (2000 ml,
+// not 2 L). Break habits have nothing to measure.
+func checkTarget(t domain.HabitType, in *TargetInput, errs fieldErrors) *domain.Quantity {
+	if in == nil {
+		return nil
+	}
+	if t == domain.HabitBreak {
+		errs.add("target", "Habits to break have nothing to measure")
+		return nil
+	}
+	unit := strings.TrimSpace(in.Unit)
+	switch {
+	case in.Amount < 1 || in.Amount > maxTargetAmount:
+		errs.add("target", "Use a whole number between 1 and 100000")
+	case unit == "" || utf8.RuneCountInString(unit) > maxUnit:
+		errs.add("target", "Give a short unit, such as ml or pages")
+	default:
+		return &domain.Quantity{Amount: in.Amount, Unit: unit}
+	}
+	return nil
 }
 
 // optionalClockTime accepts "HH:MM" (24-hour) or blank/nil for "no reminder".

@@ -109,7 +109,7 @@ func (r *reminders) ClaimDue(_ context.Context, now time.Time, grace time.Durati
 func (s *Store) loggedBetweenLocked(habitID int64, from, before domain.Date) int {
 	n := 0
 	for _, l := range s.logs {
-		if l.HabitID == habitID && l.Date >= from && l.Date < before {
+		if l.HabitID == habitID && l.Date >= from && l.Date < before && l.Status == domain.LogCompleted {
 			n++
 		}
 	}
@@ -118,7 +118,7 @@ func (s *Store) loggedBetweenLocked(habitID int64, from, before domain.Date) int
 
 func (s *Store) loggedLocked(habitID int64, day domain.Date) bool {
 	for _, l := range s.logs {
-		if l.HabitID == habitID && l.Date == day {
+		if l.HabitID == habitID && l.Date == day && l.Status == domain.LogCompleted {
 			return true
 		}
 	}
