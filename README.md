@@ -41,10 +41,18 @@ docker compose down -v   # stop and wipe the database
 
 ### Installing on a phone
 
-The PWA installs only from a **secure origin**: HTTPS, or `localhost`. To test
-on a real phone, put the stack behind HTTPS. A reverse proxy such as Caddy
-works, and so does a tunnel such as `cloudflared tunnel --url http://localhost:5180`.
-Then:
+The PWA installs only from a **secure origin**: HTTPS, or `localhost`.
+
+**For real use, deploy to a VPS:** [`docs/05-deployment.md`](docs/05-deployment.md)
+explains every step. Caddy gets the HTTPS certificate automatically, it works
+without owning a domain via sslip.io, and the database is backed up daily:
+
+```bash
+docker compose -f compose.yml -f compose.prod.yml up -d --build
+```
+
+For a quick test from your own machine, a tunnel such as
+`cloudflared tunnel --url http://localhost:5180` also works. Then:
 
 - **Android / Chrome:** an *Install Habit Shaper* banner appears in the app,
   or use the browser menu → *Install app*.

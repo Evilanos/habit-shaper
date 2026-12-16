@@ -1,0 +1,25 @@
+# Public entry point in production. Caddy obtains and renews the TLS
+# certificate for $DOMAIN automatically (Let's Encrypt), redirects HTTP to
+# HTTPS, and forwards everything to the web container.
+#
+# DOMAIN can be a real domain (habits.example.com) or, before you own one,
+# your server's IP via sslip.io (203-0-113-10.sslip.io). See
+# docs/05-deployment.md.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# HTTPS only, for a year, once the browser has seen it.
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Caddy replaces any X-Forwarded-For the client sent with the real client
+	# address (it trusts no upstream proxies by default), so nginx and the
+	# API's rate limiter see the true IP.
+	reverse_proxy web:80
+}
