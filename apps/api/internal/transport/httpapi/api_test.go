@@ -475,6 +475,69 @@ func TestHabitSchedules(t *testing.T) {
 	}
 }
 
+func TestMeasurableHabits(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+
+	r := h.do("POST", "/api/habits?date="+today, token, map[string]any{
+		"name": "Water", "type": "build", "target": map[string]any{"amount": 2000, "unit": "ml"},
+	})
+	if r.status != 201 || r.body["target"].(map[string]any)["amount"].(float64) != 2000 {
+		t.Fatalf("create: %d %v", r.status, r.body)
+	}
+	habitID := id(int64(r.body["id"].(float64)))
+	dayPath := "/api/habits/" + habitID + "/logs/" + today + "?date=" + today
+
+	if r := h.do("PUT", dayPath, token, nil); r.status != 400 || r.field("amount") == "" {
+		t.Fatalf("a measurable habit checked without an amount: %d %v", r.status, r.body)
+	}
+
+	// 1250 of 2000: kept as partial, not a done day.
+	r = h.do("PUT", dayPath, token, map[string]any{"amount": 1250})
+	log := r.body["log"].(map[string]any)
+	if r.status != 200 || log["status"] != "partial" || log["amount"].(float64) != 1250 ||
+		r.body["stats"].(map[string]any)["currentStreak"].(float64) != 0 {
+		t.Fatalf("partial: %d %v", r.status, r.body)
+	}
+	// The total, not an increment: sending it twice changes nothing.
+	for i := 0; i < 2; i++ {
+		r = h.do("PUT", dayPath, token, map[string]any{"amount": 2000})
+	}
+	if r.body["log"].(map[string]any)["status"] != "completed" || r.body["stats"].(map[string]any)["currentStreak"].(float64) != 1 ||
+		h.store.Count() != 1 {
+		t.Fatalf("reaching the target: %v (rows %d)", r.body, h.store.Count())
+	}
+
+	// Raising the target re-scores the day already logged.
+	path := "/api/habits/" + habitID + "?date=" + today
+	r = h.do("PATCH", path, token, map[string]any{"target": map[string]any{"amount": 2500, "unit": "ml"}})
+	if r.status != 200 || r.body["todayLog"].(map[string]any)["status"] != "partial" ||
+		r.body["stats"].(map[string]any)["currentStreak"].(float64) != 0 {
+		t.Fatalf("after raising the target: %d %v", r.status, r.body)
+	}
+
+	for name, bad := range map[string]map[string]any{
+		"zero":    {"amount": 0, "unit": "ml"},
+		"no unit": {"amount": 10, "unit": " "},
+		"huge":    {"amount": 100001, "unit": "ml"},
+	} {
+		if r := h.do("PATCH", path, token, map[string]any{"target": bad}); r.status != 400 || r.field("target") == "" {
+			t.Errorf("%s target accepted: %d %v", name, r.status, r.body)
+		}
+	}
+
+	plain := h.createHabit(token, "Meditate", "build")
+	if r := h.do("PUT", "/api/habits/"+id(plain)+"/logs/"+today+"?date="+today, token, map[string]any{"amount": 3}); r.status != 400 || r.field("amount") == "" {
+		t.Fatalf("an amount on a plain habit: %d %v", r.status, r.body)
+	}
+	r = h.do("POST", "/api/habits?date="+today, token, map[string]any{
+		"name": "Smoking", "type": "break", "target": map[string]any{"amount": 5, "unit": "cigarettes"},
+	})
+	if r.status != 400 || r.field("target") == "" {
+		t.Fatalf("a measurable break habit was accepted: %d %v", r.status, r.body)
+	}
+}
+
 type countingSender struct{ n int }
 
 func (c *countingSender) Send(context.Context, domain.PushSubscription, []byte) error {

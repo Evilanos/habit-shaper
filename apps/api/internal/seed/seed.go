@@ -85,12 +85,18 @@ func Demo(ctx context.Context, d Deps) error {
 			func(n int) bool { return n == 30 || n == 18 || n == 2 }, domain.Schedule{}},
 	}
 
+	// Two habits are measurable, so the demo shows amounts and a partial day.
+	targets := map[string]*domain.Quantity{
+		"Drink 2L water": {Amount: 2000, Unit: "ml"},
+		"Read 20 pages":  {Amount: 20, Unit: "pages"},
+	}
+
 	ids := map[string]int64{}
 	for _, h := range habits {
 		created, err := d.Habits.Create(ctx, domain.Habit{
 			UserID: user.ID, Name: h.name, Type: h.kind, Description: nonEmpty(h.desc),
 			Color: nonEmpty(h.color), Icon: nonEmpty(h.icon), CreatedOn: today.AddDays(-h.ageDays),
-			Schedule: h.schedule,
+			Schedule: h.schedule, Target: targets[h.name],
 		})
 		if err != nil {
 			return err
@@ -104,8 +110,16 @@ func Demo(ctx context.Context, d Deps) error {
 			if h.kind == domain.HabitBreak {
 				note = nonEmpty("Stressful day at work")
 			}
+			var amount *int
+			if t := created.Target; t != nil {
+				v := t.Amount + (n%3)*t.Amount/10 // full days, some over target
+				if n == 0 {
+					v = t.Amount * 5 / 8 // today: still on the way
+				}
+				amount = &v
+			}
 			if _, err := d.Logs.Upsert(ctx, user.ID, domain.HabitLog{
-				HabitID: created.ID, Date: today.AddDays(-n), Status: domain.StatusFor(h.kind), Note: note,
+				HabitID: created.ID, Date: today.AddDays(-n), Status: created.LogStatusFor(amount), Note: note, Amount: amount,
 			}); err != nil {
 				return err
 			}

@@ -31,6 +31,7 @@ type logDTO struct {
 	Date    domain.Date      `json:"date"`
 	Status  domain.LogStatus `json:"status"`
 	Note    *string          `json:"note"`
+	Amount  *int             `json:"amount"`
 }
 
 type habitDTO struct {
@@ -45,6 +46,7 @@ type habitDTO struct {
 	CreatedAt    time.Time        `json:"createdAt"`
 	ReminderTime *string          `json:"reminderTime"`
 	Schedule     scheduleDTO      `json:"schedule"`
+	Target       *targetDTO       `json:"target"`
 	TodayLog     *logDTO          `json:"todayLog"`
 	Stats        domain.Stats     `json:"stats"`
 }
@@ -71,6 +73,18 @@ func toSchedule(s domain.Schedule) scheduleDTO {
 		}
 	}
 	return out
+}
+
+type targetDTO struct {
+	Amount int    `json:"amount"`
+	Unit   string `json:"unit"`
+}
+
+func toTarget(q *domain.Quantity) *targetDTO {
+	if q == nil {
+		return nil
+	}
+	return &targetDTO{Amount: q.Amount, Unit: q.Unit}
 }
 
 type goalDTO struct {
@@ -134,14 +148,14 @@ func toAuth(a service.AuthResult) authDTO {
 }
 
 func toLog(l domain.HabitLog) logDTO {
-	return logDTO{ID: l.ID, HabitID: l.HabitID, Date: l.Date, Status: l.Status, Note: l.Note}
+	return logDTO{ID: l.ID, HabitID: l.HabitID, Date: l.Date, Status: l.Status, Note: l.Note, Amount: l.Amount}
 }
 
 func toHabit(v service.HabitView) habitDTO {
 	d := habitDTO{
 		ID: v.ID, Name: v.Name, Type: v.Type, Description: v.Description, Color: v.Color, Icon: v.Icon,
 		CreatedOn: v.CreatedOn, ArchivedAt: v.ArchivedAt, CreatedAt: v.CreatedAt, Stats: v.Stats,
-		ReminderTime: v.ReminderTime, Schedule: toSchedule(v.Schedule),
+		ReminderTime: v.ReminderTime, Schedule: toSchedule(v.Schedule), Target: toTarget(v.Target),
 	}
 	if v.TodayLog != nil {
 		l := toLog(*v.TodayLog)

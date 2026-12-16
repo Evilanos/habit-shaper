@@ -17,7 +17,8 @@ func NewHabitRepo(db *pgxpool.Pool) *HabitRepo { return &HabitRepo{db: db} }
 
 // reminder_time is read back as "HH:MM" text, the same shape the API speaks.
 const habitColumns = `id, user_id, name, type, description, color, icon, created_on, archived_at, created_at,
-	to_char(reminder_time, 'HH24:MI'), schedule_kind, schedule_days, schedule_per_week`
+	to_char(reminder_time, 'HH24:MI'), schedule_kind, schedule_days, schedule_per_week,
+	target_amount, target_unit`
 
 // scheduleColumns are scanned into a schedule by scheduleFrom.
 type scheduleColumns struct {
@@ -51,13 +52,19 @@ func scheduleArgs(s domain.Schedule) (string, int16, *int16) {
 
 func scanHabit(row rowScanner) (domain.Habit, error) {
 	var (
-		h         domain.Habit
-		createdOn time.Time
-		sc        scheduleColumns
+		h            domain.Habit
+		createdOn    time.Time
+		sc           scheduleColumns
+		targetAmount *int
+		targetUnit   *string
 	)
 	err := row.Scan(&h.ID, &h.UserID, &h.Name, &h.Type, &h.Description, &h.Color, &h.Icon,
-		&createdOn, &h.ArchivedAt, &h.CreatedAt, &h.ReminderTime, &sc.kind, &sc.days, &sc.perWeek)
+		&createdOn, &h.ArchivedAt, &h.CreatedAt, &h.ReminderTime, &sc.kind, &sc.days, &sc.perWeek,
+		&targetAmount, &targetUnit)
 	h.Schedule = sc.schedule()
+	if targetAmount != nil && targetUnit != nil {
+		h.Target = &domain.Quantity{Amount: *targetAmount, Unit: *targetUnit}
+	}
 	h.CreatedOn = domain.DateOf(createdOn)
 	return h, translate(err)
 }
@@ -95,10 +102,10 @@ func (r *HabitRepo) Create(ctx context.Context, h domain.Habit) (domain.Habit, e
 	kind, days, perWeek := scheduleArgs(h.Schedule)
 	return scanHabit(r.db.QueryRow(ctx,
 		`INSERT INTO habits (user_id, name, type, description, color, icon, created_on, reminder_time,
-		                     schedule_kind, schedule_days, schedule_per_week)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time, $9, $10, $11) RETURNING `+habitColumns,
+		                     schedule_kind, schedule_days, schedule_per_week, target_amount, target_unit)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time, $9, $10, $11, $12, $13) RETURNING `+habitColumns,
 		h.UserID, h.Name, h.Type, h.Description, h.Color, h.Icon, h.CreatedOn.Time(), h.ReminderTime,
-		kind, days, perWeek))
+		kind, days, perWeek, amountArg(h.Target), unitArg(h.Target)))
 }
 
 func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service.HabitPatch) (domain.Habit, error) {
@@ -124,6 +131,10 @@ func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service
 		b.set("schedule_days", days)
 		b.set("schedule_per_week", perWeek)
 	}
+	if p.Target.Set {
+		b.set("target_amount", amountArg(p.Target.Value))
+		b.set("target_unit", unitArg(p.Target.Value))
+	}
 	if p.Archived.Set {
 		if p.Archived.Value {
 			// Keep the original archive time when archiving twice.
@@ -137,7 +148,48 @@ func (r *HabitRepo) Update(ctx context.Context, userID, habitID int64, p service
 	}
 	b.raw("updated_at = now()")
 	sql, args := b.build("habits", map[string]any{"id": habitID, "user_id": userID}, []string{"id", "user_id"})
-	return scanHabit(r.db.QueryRow(ctx, sql+` RETURNING `+habitColumns, args...))
+
+	var out domain.Habit
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		h, err := scanHabit(tx.QueryRow(ctx, sql+` RETURNING `+habitColumns, args...))
+		if err != nil {
+			return err
+		}
+		out = h
+		if p.Target.Set {
+			return rederiveStatuses(ctx, tx, h)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// rederiveStatuses re-scores every logged day after a target change, in the
+// same transaction, so "25 pages" stops counting the moment the target
+// becomes 30. A check-in logged before the habit was measurable has no
+// amount and stays completed: it was a done day under the rules of its time.
+func rederiveStatuses(ctx context.Context, tx pgx.Tx, h domain.Habit) error {
+	_, err := tx.Exec(ctx,
+		`UPDATE habit_logs SET status = CASE
+		     WHEN $2::int IS NULL OR amount IS NULL OR amount >= $2 THEN 'completed'::log_status
+		     ELSE 'partial'::log_status END
+		 WHERE habit_id = $1 AND status IN ('completed', 'partial')`,
+		h.ID, amountArg(h.Target))
+	return err
+}
+
+func amountArg(q *domain.Quantity) *int {
+	if q == nil {
+		return nil
+	}
+	return &q.Amount
+}
+
+func unitArg(q *domain.Quantity) *string {
+	if q == nil {
+		return nil
+	}
+	return &q.Unit
 }
 
 func (r *HabitRepo) Delete(ctx context.Context, userID, habitID int64) error {
@@ -149,14 +201,14 @@ type LogRepo struct{ db *pgxpool.Pool }
 
 func NewLogRepo(db *pgxpool.Pool) *LogRepo { return &LogRepo{db: db} }
 
-const logColumns = `id, habit_id, log_date, status, note`
+const logColumns = `id, habit_id, log_date, status, note, amount`
 
 func scanLog(row rowScanner) (domain.HabitLog, error) {
 	var (
 		l    domain.HabitLog
 		date time.Time
 	)
-	err := row.Scan(&l.ID, &l.HabitID, &date, &l.Status, &l.Note)
+	err := row.Scan(&l.ID, &l.HabitID, &date, &l.Status, &l.Note, &l.Amount)
 	l.Date = domain.DateOf(date)
 	return l, translate(err)
 }
@@ -182,11 +234,11 @@ func (r *LogRepo) ListForHabits(ctx context.Context, userID int64, habitIDs []in
 // only refreshes the note, it never creates a second row.
 func (r *LogRepo) Upsert(ctx context.Context, userID int64, l domain.HabitLog) (domain.HabitLog, error) {
 	return scanLog(r.db.QueryRow(ctx,
-		`INSERT INTO habit_logs (habit_id, user_id, log_date, status, note)
-		 VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT (habit_id, log_date) DO UPDATE SET status = EXCLUDED.status, note = EXCLUDED.note
+		`INSERT INTO habit_logs (habit_id, user_id, log_date, status, note, amount)
+		 VALUES ($1, $2, $3, $4, $5, $6)
+		 ON CONFLICT (habit_id, log_date) DO UPDATE SET status = EXCLUDED.status, note = EXCLUDED.note, amount = EXCLUDED.amount
 		 RETURNING `+logColumns,
-		l.HabitID, userID, l.Date.Time(), l.Status, l.Note))
+		l.HabitID, userID, l.Date.Time(), l.Status, l.Note, l.Amount))
 }
 
 func (r *LogRepo) Delete(ctx context.Context, userID, habitID int64, date domain.Date) error {

@@ -205,6 +205,20 @@ func (r *habits) Update(ctx context.Context, userID, habitID int64, p service.Ha
 	if p.Schedule.Set {
 		h.Schedule = p.Schedule.Value.Normalized()
 	}
+	if p.Target.Set {
+		h.Target = p.Target.Value
+		// Same rule as postgres.rederiveStatuses.
+		for id, l := range s.logs {
+			if l.HabitID == h.ID && (l.Status == domain.LogCompleted || l.Status == domain.LogPartial) {
+				if l.Amount == nil {
+					l.Status = domain.LogCompleted
+				} else {
+					l.Status = h.LogStatusFor(l.Amount)
+				}
+				s.logs[id] = l
+			}
+		}
+	}
 	if p.Icon.Set {
 		h.Icon = p.Icon.Value
 	}

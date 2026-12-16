@@ -4,7 +4,14 @@
  */
 
 export type HabitType = 'build' | 'break';
-export type LogStatus = 'completed' | 'relapsed';
+/** `partial`: a measurable habit's day below target — shown, but not a done day. */
+export type LogStatus = 'completed' | 'relapsed' | 'partial';
+
+/** A measurable habit's daily target, e.g. 2000 "ml". */
+export interface Target {
+  amount: number;
+  unit: string;
+}
 export type GoalStatus = 'active' | 'achieved' | 'abandoned';
 
 /** A calendar day, `YYYY-MM-DD`, always in the user's local timezone. */
@@ -60,6 +67,8 @@ export interface HabitLog {
   date: IsoDate;
   status: LogStatus;
   note: string | null;
+  /** The day's total for a measurable habit. */
+  amount: number | null;
 }
 
 export interface Habit {
@@ -73,6 +82,8 @@ export interface Habit {
   /** Daily reminder, "HH:MM" local time, or null. */
   reminderTime: string | null;
   schedule: Schedule;
+  /** Null for a plain check-in habit. */
+  target: Target | null;
   archivedAt: string | null;
   createdAt: string;
   todayLog: HabitLog | null;
@@ -148,6 +159,7 @@ export interface HabitInput {
   icon: string | null;
   reminderTime: string | null;
   schedule: Schedule;
+  target: Target | null;
 }
 
 export type HabitPatch = Partial<Omit<HabitInput, 'type'>> & { archived?: boolean };

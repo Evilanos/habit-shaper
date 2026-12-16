@@ -15,6 +15,7 @@ type createHabitRequest struct {
 	Icon         *string                `json:"icon"`
 	ReminderTime *string                `json:"reminderTime"`
 	Schedule     *service.ScheduleInput `json:"schedule"`
+	Target       *service.TargetInput   `json:"target"`
 }
 
 type updateHabitRequest struct {
@@ -25,11 +26,13 @@ type updateHabitRequest struct {
 	Archived     domain.Optional[bool]                   `json:"archived"`
 	ReminderTime domain.Optional[*string]                `json:"reminderTime"`
 	Schedule     domain.Optional[*service.ScheduleInput] `json:"schedule"`
+	Target       domain.Optional[*service.TargetInput]   `json:"target"`
 	Type         domain.Optional[string]                 `json:"type"`
 }
 
 type markRequest struct {
-	Note *string `json:"note"`
+	Note   *string `json:"note"`
+	Amount *int    `json:"amount"`
 }
 
 func (a *API) handleListHabits(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +159,7 @@ func (a *API) handleMarkDay(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	log, stats, err := a.svc.Logs.Mark(r.Context(), userID(r), id, day, req.Note, today)
+	log, stats, err := a.svc.Logs.Mark(r.Context(), userID(r), id, day, service.MarkInput(req), today)
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -34,10 +34,20 @@ func (s *LogService) List(ctx context.Context, userID, habitID int64, from, to *
 	return s.logs.ListForHabits(ctx, userID, []int64{habitID}, LogRange{From: from, To: to})
 }
 
-// Mark records date as completed (build) or relapsed (break). It is idempotent:
-// marking an already-marked day only updates its note. `today` is the day the
-// returned stats are computed against, not the day being marked.
-func (s *LogService) Mark(ctx context.Context, userID, habitID int64, date domain.Date, note *string, today domain.Date) (domain.HabitLog, domain.Stats, error) {
+// MarkInput is what a check-in carries besides the day.
+type MarkInput struct {
+	Note *string
+	// Amount is the day's total for a measurable habit (not an increment, so
+	// a repeated request stays idempotent). It must be absent otherwise.
+	Amount *int
+}
+
+// Mark records date as completed (build) or relapsed (break) — or, for a
+// measurable habit, its total, completed once it reaches the target and
+// partial before. It is idempotent: marking a day again replaces its note and
+// amount. `today` is the day the returned stats are computed against, not the
+// day being marked.
+func (s *LogService) Mark(ctx context.Context, userID, habitID int64, date domain.Date, in MarkInput, today domain.Date) (domain.HabitLog, domain.Stats, error) {
 	h, err := s.habits.Owned(ctx, userID, habitID)
 	if err != nil {
 		return domain.HabitLog{}, domain.Stats{}, err
@@ -46,13 +56,21 @@ func (s *LogService) Mark(ctx context.Context, userID, habitID int64, date domai
 	if err := s.checkMarkable(h, date, today, errs); err != nil {
 		return domain.HabitLog{}, domain.Stats{}, err
 	}
-	cleanNote := optionalText("note", note, maxNote, errs)
+	cleanNote := optionalText("note", in.Note, maxNote, errs)
+	switch {
+	case h.Target != nil && in.Amount == nil:
+		errs.add("amount", "Enter how much you did")
+	case h.Target != nil && (*in.Amount < 1 || *in.Amount > maxLogAmount):
+		errs.add("amount", "Use a whole number between 1 and 1000000")
+	case h.Target == nil && in.Amount != nil:
+		errs.add("amount", "This habit is a simple check-in")
+	}
 	if err := errs.err(); err != nil {
 		return domain.HabitLog{}, domain.Stats{}, err
 	}
 
 	log, err := s.logs.Upsert(ctx, userID, domain.HabitLog{
-		HabitID: h.ID, Date: date, Status: domain.StatusFor(h.Type), Note: cleanNote,
+		HabitID: h.ID, Date: date, Status: h.LogStatusFor(in.Amount), Note: cleanNote, Amount: in.Amount,
 	})
 	if err != nil {
 		return domain.HabitLog{}, domain.Stats{}, err

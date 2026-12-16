@@ -15,6 +15,9 @@ export interface DayCell {
   weekday: number;
   /** A log exists: a completed day for build, a relapse for break. */
   marked: boolean;
+  /** A measurable habit's day with progress below target. */
+  isPartial: boolean;
+  amount: number | null;
   note: string | null;
   isFuture: boolean;
   isToday: boolean;
@@ -54,7 +57,9 @@ export function buildWeeks(params: {
         return {
           date,
           weekday,
-          marked: log !== undefined,
+          marked: log !== undefined && log.status !== 'partial',
+          isPartial: log?.status === 'partial',
+          amount: log?.amount ?? null,
           note: log?.note ?? null,
           isFuture: daysBetween(today, date) > 0,
           isToday: date === today,

@@ -428,6 +428,61 @@ func TestRemindersHonourSchedules(t *testing.T) {
 	}
 }
 
+func TestTargetChangesRederiveStatuses(t *testing.T) {
+	r := newRepos()
+	u := user(t, r)
+	h, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Read", Type: domain.HabitBuild,
+		CreatedOn: domain.MustParseDate("2026-06-01")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(day string, status domain.LogStatus, amount *int) {
+		t.Helper()
+		if _, err := r.logs.Upsert(ctx, u.ID, domain.HabitLog{HabitID: h.ID, Date: domain.MustParseDate(day), Status: status, Amount: amount}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := func(v int) *int { return &v }
+	put("2026-06-01", domain.LogCompleted, nil) // a plain check-in from before the habit was measurable
+
+	h, err = r.habits.Update(ctx, u.ID, h.ID, service.HabitPatch{Target: domain.Some(&domain.Quantity{Amount: 20, Unit: "pages"})})
+	if err != nil || h.Target == nil || h.Target.Amount != 20 || h.Target.Unit != "pages" {
+		t.Fatalf("target round trip: %+v %v", h.Target, err)
+	}
+	put("2026-06-02", domain.LogCompleted, n(25))
+	put("2026-06-03", domain.LogPartial, n(10))
+
+	statuses := func() map[string]domain.LogStatus {
+		logs, _ := r.logs.ListForHabits(ctx, u.ID, []int64{h.ID}, service.LogRange{})
+		out := map[string]domain.LogStatus{}
+		for _, l := range logs {
+			out[l.Date.String()] = l.Status
+		}
+		return out
+	}
+
+	if _, err := r.habits.Update(ctx, u.ID, h.ID, service.HabitPatch{Target: domain.Some(&domain.Quantity{Amount: 30, Unit: "pages"})}); err != nil {
+		t.Fatal(err)
+	}
+	got := statuses()
+	if got["2026-06-01"] != domain.LogCompleted || got["2026-06-02"] != domain.LogPartial || got["2026-06-03"] != domain.LogPartial {
+		t.Fatalf("after raising the target to 30: %v", got)
+	}
+
+	if _, err := r.habits.Update(ctx, u.ID, h.ID, service.HabitPatch{Target: domain.Some[*domain.Quantity](nil)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := statuses(); got["2026-06-02"] != domain.LogCompleted || got["2026-06-03"] != domain.LogCompleted {
+		t.Fatalf("with no target any logged amount is a done day: %v", got)
+	}
+
+	// The schema keeps measurable break habits out.
+	if _, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Smoke", Type: domain.HabitBreak,
+		CreatedOn: domain.MustParseDate("2026-06-01"), Target: &domain.Quantity{Amount: 5, Unit: "x"}}); err == nil {
+		t.Fatalf("a measurable break habit reached the database")
+	}
+}
+
 func TestVAPIDSettingIsCreatedOnce(t *testing.T) {
 	calls := 0
 	gen := func() (string, error) { calls++; return "value-" + strconv.Itoa(calls), nil }

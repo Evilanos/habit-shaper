@@ -2,13 +2,17 @@
 import { computed } from 'vue';
 import type { Habit } from '@/api/types';
 import { useFormat } from '@/i18n/useFormat';
+import { isDone } from '@/lib/habit';
 import AppIcon from './AppIcon.vue';
 
 const props = defineProps<{ habit: Habit; today: string; busy: boolean; disabled: boolean }>();
-const emit = defineEmits<{ toggle: [habit: Habit] }>();
+const emit = defineEmits<{ toggle: [habit: Habit]; amount: [habit: Habit] }>();
 
 const isBuild = computed(() => props.habit.type === 'build');
-const marked = computed(() => props.habit.todayLog !== null);
+// For a build habit, "marked" means done: a measurable habit's partial day is not.
+const marked = computed(() => (isBuild.value ? isDone(props.habit.todayLog) : props.habit.todayLog !== null));
+const target = computed(() => props.habit.target);
+const todayAmount = computed(() => props.habit.todayLog?.amount ?? 0);
 const stats = computed(() => props.habit.stats);
 const accent = computed(() => props.habit.color ?? (isBuild.value ? 'var(--build)' : 'var(--break)'));
 
@@ -30,6 +34,9 @@ const headline = computed(() => {
  */
 const status = computed(() => {
   if (isBuild.value) {
+    if (target.value && todayAmount.value > 0) {
+      return t('habit.amountToday', { done: todayAmount.value, target: target.value.amount, unit: target.value.unit });
+    }
     if (marked.value) return t('habit.doneToday');
     if (offToday.value) return weeklyHabit.value ? t('habit.weekMet') : t('habit.dayOff');
     return stats.value.currentStreak > 0 ? t('habit.keepAlive') : t('habit.notDone');
@@ -49,6 +56,7 @@ const weekly = computed(() => {
 
 const actionLabel = computed(() => {
   const name = props.habit.name;
+  if (target.value) return t('habit.logAmount', { name });
   if (isBuild.value) return marked.value ? t('habit.undoDone', { name }) : t('habit.markDone', { name });
   return marked.value ? t('habit.removeSlip', { name }) : t('habit.logSlip', { name });
 });
@@ -86,9 +94,12 @@ const actionLabel = computed(() => {
       :aria-pressed="marked"
       :aria-label="actionLabel"
       :disabled="busy || disabled"
-      @click="emit('toggle', habit)"
+      :class="{ 'is-partial': target && todayAmount > 0 && !marked }"
+      :style="target ? { '--fill': Math.min(1, todayAmount / target.amount) } : undefined"
+      @click="target ? emit('amount', habit) : emit('toggle', habit)"
     >
-      <AppIcon v-if="isBuild" name="check" :size="26" />
+      <AppIcon v-if="isBuild && target && !marked" name="plus" :size="26" />
+      <AppIcon v-else-if="isBuild" name="check" :size="26" />
       <span v-else class="habit__slip">{{ marked ? t('habit.slipped') : t('habit.slip') }}</span>
     </button>
   </article>
@@ -139,4 +150,12 @@ const actionLabel = computed(() => {
 .habit--build .habit__toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .habit--break .habit__toggle[aria-pressed="true"] { background: var(--break); border-color: var(--break); color: #fff; }
 .habit__slip { font-size: var(--text-xs); font-weight: 700; }
+/* Partial progress fills the button's ring, so "how far today" reads at a glance. */
+.habit__toggle.is-partial {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--surface-muted), var(--surface-muted)) padding-box,
+    conic-gradient(var(--accent) calc(var(--fill) * 360deg), var(--border) 0) border-box;
+  border-width: 3px; color: var(--accent);
+}
 </style>

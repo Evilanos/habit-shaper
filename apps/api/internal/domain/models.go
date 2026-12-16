@@ -18,14 +18,33 @@ const (
 	LogRelapsed  LogStatus = "relapsed"
 )
 
-// StatusFor returns the only status a habit of type t may record. The client
-// never chooses it: a build habit records completed days, a break habit
-// records relapses.
+// LogPartial is a measurable habit's day below target: progress that is
+// kept and shown, but is not a completed day for any streak or count.
+const LogPartial LogStatus = "partial"
+
+// StatusFor returns the status a full day of a habit of type t records. The
+// client never chooses it: a build habit records completed days, a break
+// habit records relapses.
 func StatusFor(t HabitType) LogStatus {
 	if t == HabitBuild {
 		return LogCompleted
 	}
 	return LogRelapsed
+}
+
+// Quantity is a measurable habit's daily target, e.g. 2000 "ml".
+type Quantity struct {
+	Amount int
+	Unit   string
+}
+
+// LogStatusFor decides a day's status from what was logged: for a measurable
+// habit, completed once the amount reaches the target and partial before.
+func (h Habit) LogStatusFor(amount *int) LogStatus {
+	if h.Type == HabitBuild && h.Target != nil && (amount == nil || *amount < h.Target.Amount) {
+		return LogPartial
+	}
+	return StatusFor(h.Type)
 }
 
 type GoalStatus string
@@ -83,6 +102,8 @@ type Habit struct {
 	ReminderTime *string
 	// Schedule says which days the habit is expected on (build habits only).
 	Schedule Schedule
+	// Target makes a build habit measurable; nil for a plain check-in.
+	Target *Quantity
 }
 
 // StreakInput is the habit's scoring input for `today` with the given logs.
@@ -96,6 +117,8 @@ type HabitLog struct {
 	Date    Date
 	Status  LogStatus
 	Note    *string
+	// Amount is the day's total for a measurable habit, nil otherwise.
+	Amount *int
 }
 
 type Goal struct {

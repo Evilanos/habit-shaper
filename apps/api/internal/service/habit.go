@@ -25,6 +25,14 @@ type CreateHabitInput struct {
 	ReminderTime *string
 	// Schedule is nil for daily.
 	Schedule *ScheduleInput
+	// Target is nil for a plain check-in habit.
+	Target *TargetInput
+}
+
+// TargetInput is a measurable habit's daily goal, e.g. 2000 "ml".
+type TargetInput struct {
+	Amount int
+	Unit   string
 }
 
 // ScheduleInput is a schedule as the client sends it: weekdays as a list,
@@ -43,6 +51,7 @@ type UpdateHabitInput struct {
 	Archived     domain.Optional[bool]
 	ReminderTime domain.Optional[*string]
 	Schedule     domain.Optional[*ScheduleInput]
+	Target       domain.Optional[*TargetInput]
 	// Type is accepted only so it can be refused with a clear reason: changing
 	// it would silently reinterpret every existing log.
 	Type domain.Optional[string]
@@ -110,13 +119,14 @@ func (s *HabitService) Create(ctx context.Context, userID int64, in CreateHabitI
 	icon := optionalText("icon", in.Icon, maxIcon, errs)
 	reminder := optionalClockTime(in.ReminderTime, errs)
 	schedule := checkSchedule(in.Type, in.Schedule, errs)
+	target := checkTarget(in.Type, in.Target, errs)
 	if err := errs.err(); err != nil {
 		return HabitView{}, err
 	}
 
 	h, err := s.habits.Create(ctx, domain.Habit{
 		UserID: userID, Name: name, Type: in.Type, Description: desc,
-		Color: color, Icon: icon, CreatedOn: today, ReminderTime: reminder, Schedule: schedule,
+		Color: color, Icon: icon, CreatedOn: today, ReminderTime: reminder, Schedule: schedule, Target: target,
 	})
 	if err != nil {
 		return HabitView{}, err
@@ -148,14 +158,19 @@ func (s *HabitService) Update(ctx context.Context, userID, habitID int64, in Upd
 	if in.ReminderTime.Set {
 		patch.ReminderTime = domain.Some(optionalClockTime(in.ReminderTime.Value, errs))
 	}
-	if in.Schedule.Set {
-		// Whether a schedule is allowed depends on the habit's type, so the
-		// habit is read first; reading it also settles ownership (404).
+	if in.Schedule.Set || in.Target.Set {
+		// Whether a schedule or target is allowed depends on the habit's type,
+		// so the habit is read first; reading it also settles ownership (404).
 		h, err := s.Owned(ctx, userID, habitID)
 		if err != nil {
 			return HabitView{}, err
 		}
-		patch.Schedule = domain.Some(checkSchedule(h.Type, in.Schedule.Value, errs))
+		if in.Schedule.Set {
+			patch.Schedule = domain.Some(checkSchedule(h.Type, in.Schedule.Value, errs))
+		}
+		if in.Target.Set {
+			patch.Target = domain.Some(checkTarget(h.Type, in.Target.Value, errs))
+		}
 	}
 	if err := errs.err(); err != nil {
 		return HabitView{}, err

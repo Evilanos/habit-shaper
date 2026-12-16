@@ -54,7 +54,7 @@ describe('history grid', () => {
   const weeks = buildWeeks({
     today,
     createdOn: '2026-06-02',
-    logs: [{ id: 1, habitId: 1, date: '2026-06-09', status: 'completed', note: null }],
+    logs: [{ id: 1, habitId: 1, date: '2026-06-09', status: 'completed', note: null, amount: null }],
     weeks: 2,
   });
 
