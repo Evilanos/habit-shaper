@@ -79,6 +79,31 @@ Break habits are always daily, and the database enforces it.
   a weekly target is met. **Insights** count only scheduled days. Weekly
   habits are scored per week and kept out of the daily chart.
 
+**Amounts** (build habits only). A build habit may have a daily `target`,
+such as `{amount: 2000, unit: "ml"}`. Amounts are whole numbers, so the
+target is written in the unit that makes it one: 2000 ml, not 2 L.
+
+- **Status from amount.** A day's log carries the day's **total**. If the
+  total reaches the target the status is `completed`; below it, the new
+  status `partial`. Every other rule (streaks, schedules, goals, insights,
+  reminders) counts only `completed`, so partial progress is shown but never
+  counted as done. Nothing downstream had to learn about amounts.
+- **Totals, not increments.** `PUT .../logs/:day {amount}` sets the total, so
+  a retried request cannot double-count. The app's "+500" button computes the
+  new total itself.
+- **Changing the target re-scores history.** In the same transaction, every
+  logged amount is compared with the new target, so 25 pages stops counting
+  when the target becomes 30. A check-in logged *before* the habit was
+  measurable has no amount and stays `completed`. Removing the target makes
+  every logged amount a done day.
+- **Reminders still fire on a partial day.** Half a target is not done.
+- **Break habits cannot be measurable.** Any occurrence is a relapse, and the
+  database enforces this.
+- **Older clients.** An app version from before amounts existed would treat
+  any logged day, `partial` included, as done in its own UI. Server-side
+  figures stay correct throughout. The PWA's update prompt brings the client
+  up to date.
+
 **Goals.** Everything about a goal's progress is derived from the habit's
 logs (`internal/domain/goal_progress.go`). Nothing about it is stored, and
 reading goals never writes.

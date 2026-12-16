@@ -29,6 +29,9 @@ const form = reactive({
   // Sensible starting points when switching kind: Mon–Fri, and 3 a week.
   days: props.habit?.schedule.kind === 'weekdays' ? [...props.habit.schedule.days] : [0, 1, 2, 3, 4],
   perWeek: props.habit?.schedule.perWeek ?? 3,
+  measured: props.habit?.target != null,
+  targetAmount: props.habit?.target?.amount ?? 20,
+  targetUnit: props.habit?.target?.unit ?? '',
 });
 
 const weekdayNames = computed(() => t('habitForm.weekdayNames').split(','));
@@ -53,6 +56,9 @@ function onSubmit() {
     icon: form.icon || null,
     reminderTime: form.reminderTime || null,
     schedule: schedule(),
+    target: form.type === 'build' && form.measured
+      ? { amount: Math.round(Number(form.targetAmount)), unit: form.targetUnit.trim() }
+      : null,
   });
 }
 </script>
@@ -121,6 +127,22 @@ function onSubmit() {
       <p v-if="errors.schedule" class="field__error">{{ errors.schedule }}</p>
     </fieldset>
 
+    <fieldset v-if="form.type === 'build'" class="schedule">
+      <label class="row measure">
+        <input v-model="form.measured" type="checkbox" />
+        <span><strong>{{ t('habitForm.measure') }}</strong><br /><span class="small muted">{{ t('habitForm.measureHint') }}</span></span>
+      </label>
+      <div v-if="form.measured" class="target">
+        <FormField id="target-amount" :label="t('habitForm.targetAmount')">
+          <input id="target-amount" v-model.number="form.targetAmount" class="input" type="number" inputmode="numeric" min="1" max="100000" step="1" />
+        </FormField>
+        <FormField id="target-unit" :label="t('habitForm.targetUnit')">
+          <input id="target-unit" v-model="form.targetUnit" class="input" maxlength="16" :placeholder="t('habitForm.targetUnitPlaceholder')" />
+        </FormField>
+      </div>
+      <p v-if="errors.target" class="field__error">{{ errors.target }}</p>
+    </fieldset>
+
     <FormField id="habit-reminder" :label="t('habitForm.reminder')" :hint="t('habitForm.reminderHint')"
       :error="errors.reminderTime" v-slot="{ describedby, invalid }">
       <input id="habit-reminder" v-model="form.reminderTime" class="input" type="time" step="60"
@@ -146,6 +168,9 @@ function onSubmit() {
 }
 .days__day[aria-pressed="true"] { border-color: var(--build); background: var(--build-soft); color: var(--build); }
 .per-week { flex: 1; text-align: center; }
+.measure { align-items: flex-start; cursor: pointer; }
+.measure input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--build); }
+.target { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .kind__options { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .kind__option {
   display: grid; gap: 2px; padding: var(--space-3); cursor: pointer;

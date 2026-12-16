@@ -78,7 +78,10 @@ async function toggleDay(cell: DayCell) {
       h.stats = stats;
       if (cell.isToday) h.todayLog = null;
     } else {
-      const { log, stats } = await habitsApi.mark(h.id, cell.date, today.value);
+      // A past day of a measurable habit is corrected to "reached the target";
+      // finer amounts are logged from the Today screen.
+      const amount = h.target ? h.target.amount : undefined;
+      const { log, stats } = await habitsApi.mark(h.id, cell.date, today.value, { amount });
       logs.value = [...logs.value, log];
       h.stats = stats;
       if (cell.isToday) h.todayLog = log;
@@ -95,7 +98,7 @@ async function save(input: HabitInput) {
   const updated = await form.submit(() =>
     store.update(props.id, {
       name: input.name, description: input.description, color: input.color, icon: input.icon,
-      reminderTime: input.reminderTime, schedule: input.schedule,
+      reminderTime: input.reminderTime, schedule: input.schedule, target: input.target,
     }),
   );
   if (updated) {
@@ -193,6 +196,7 @@ async function remove() {
                 'is-today': cell.isToday,
                 'is-off': cell.isFuture || cell.isBeforeStart,
                 'is-rest': cell.isRest && !cell.isFuture && !cell.isBeforeStart,
+                'is-partial': cell.isPartial,
                 'is-busy': busyDay === cell.date,
                 [`cell--${habit.type}`]: true,
               }"
@@ -283,6 +287,8 @@ async function remove() {
 .cell.is-off { background: transparent; outline: 1px dashed var(--border); outline-offset: -1px; }
 .cell--build.is-marked { background: var(--build); }
 .cell--break.is-marked { background: var(--break); }
+/* Partial: the habit's colour at half strength — progress, not a done day. */
+.cell.is-partial { background: color-mix(in srgb, var(--build) 40%, var(--surface-muted)); }
 .cell--break:not(.is-marked):not(.is-off) { background: var(--build-soft); }
 .cell.is-today { box-shadow: 0 0 0 2px var(--text); }
 /* A day off: hatched, so it reads as "not expected" rather than "missed". */

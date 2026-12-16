@@ -48,9 +48,10 @@ export const habitsApi = {
 
   logs: (id: number, from: IsoDate, to: IsoDate) =>
     request<{ logs: HabitLog[] }>('GET', `/habits/${id}/logs`, { query: { from, to } }).then((r) => r.logs),
-  mark: (id: number, day: IsoDate, today: IsoDate, note?: string | null) =>
+  /** `amount` is the day's total for a measurable habit, never an increment. */
+  mark: (id: number, day: IsoDate, today: IsoDate, extra: { note?: string | null; amount?: number } = {}) =>
     request<{ log: HabitLog; stats: HabitStats }>('PUT', `/habits/${id}/logs/${day}`, {
-      body: note ? { note } : undefined,
+      body: extra.note || extra.amount !== undefined ? { note: extra.note || undefined, amount: extra.amount } : undefined,
       query: { date: today },
     }),
   unmark: (id: number, day: IsoDate, today: IsoDate) =>

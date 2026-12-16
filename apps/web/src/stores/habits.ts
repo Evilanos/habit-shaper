@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { habitsApi } from '@/api/endpoints';
 import type { Habit, HabitInput, HabitPatch, HabitStats } from '@/api/types';
 import { currentDay } from '@/composables/useToday';
+import { isOnTrack } from '@/lib/habit';
 
 /**
  * Habits for the day being viewed. Mutations update the one affected card
@@ -21,9 +22,7 @@ export const useHabitsStore = defineStore('habits', () => {
   const archived = computed(() => habits.value.filter((h) => h.archivedAt !== null));
   /** Habits that are part of today's plan: not on a day off, not a weekly target already met. */
   const dueToday = computed(() => active.value.filter((h) => h.stats.scheduledToday));
-  const doneToday = computed(
-    () => dueToday.value.filter((h) => (h.type === 'build' ? h.todayLog !== null : h.todayLog === null)).length,
-  );
+  const doneToday = computed(() => dueToday.value.filter(isOnTrack).length);
 
   async function load(force = false) {
     const day = currentDay();
@@ -84,15 +83,49 @@ export const useHabitsStore = defineStore('habits', () => {
       habit.stats,
       wasMarked
         ? null
-        : { id: -1, habitId: habit.id, date: today, status: habit.type === 'build' ? 'completed' : 'relapsed', note: note ?? null },
+        : { id: -1, habitId: habit.id, date: today, status: habit.type === 'build' ? 'completed' : 'relapsed', note: note ?? null, amount: null },
     );
     try {
       if (wasMarked) {
         const { stats } = await habitsApi.unmark(habit.id, today, today);
         patchStats(habit.id, stats, null);
       } else {
-        const { log, stats } = await habitsApi.mark(habit.id, today, today, note);
+        const { log, stats } = await habitsApi.mark(habit.id, today, today, { note });
         patchStats(habit.id, stats, log);
+      }
+    } catch (e) {
+      patchStats(habit.id, before.stats, before.todayLog);
+      throw e;
+    } finally {
+      pending.value.delete(habit.id);
+    }
+  }
+
+  /**
+   * Sets today's total for a measurable habit (0 clears the day). The server
+   * decides completed vs partial; the optimistic guess uses the same rule.
+   */
+  async function setAmount(habit: Habit, amount: number) {
+    if (pending.value.has(habit.id) || !habit.target) return;
+    const today = currentDay();
+    const before = { stats: habit.stats, todayLog: habit.todayLog };
+
+    pending.value.add(habit.id);
+    patchStats(
+      habit.id,
+      habit.stats,
+      amount > 0
+        ? { id: habit.todayLog?.id ?? -1, habitId: habit.id, date: today, note: habit.todayLog?.note ?? null, amount,
+            status: amount >= habit.target.amount ? 'completed' : 'partial' }
+        : null,
+    );
+    try {
+      if (amount > 0) {
+        const { log, stats } = await habitsApi.mark(habit.id, today, today, { amount });
+        patchStats(habit.id, stats, log);
+      } else {
+        const { stats } = await habitsApi.unmark(habit.id, today, today);
+        patchStats(habit.id, stats, null);
       }
     } catch (e) {
       patchStats(habit.id, before.stats, before.todayLog);
@@ -107,5 +140,5 @@ export const useHabitsStore = defineStore('habits', () => {
     loadedFor.value = null;
   }
 
-  return { habits, active, archived, dueToday, doneToday, loading, error, pending, load, create, update, remove, toggleToday, replace, reset };
+  return { habits, active, archived, dueToday, doneToday, loading, error, pending, load, create, update, remove, toggleToday, setAmount, replace, reset };
 });

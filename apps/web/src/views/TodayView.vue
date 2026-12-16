@@ -13,6 +13,7 @@ import { useOnline } from '@/composables/useOnline';
 import { useToast } from '@/composables/useToast';
 import { useToday } from '@/composables/useToday';
 import { useFormat } from '@/i18n/useFormat';
+import { quickSteps } from '@/lib/habit';
 import { useAuthStore } from '@/stores/auth';
 import { useHabitsStore } from '@/stores/habits';
 
@@ -27,6 +28,25 @@ const { t, date, weekday, greeting } = useFormat();
 const creating = ref(false);
 const slipFor = ref<Habit | null>(null);
 const slipNote = ref('');
+const amountFor = ref<Habit | null>(null);
+const amountValue = ref(0);
+
+function openAmount(habit: Habit) {
+  amountValue.value = habit.todayLog?.amount ?? 0;
+  amountFor.value = habit;
+}
+
+/** Saves the day's total; the API takes the total, so a retry cannot double-count. */
+async function saveAmount(total: number) {
+  const habit = amountFor.value;
+  if (!habit) return;
+  amountFor.value = null;
+  try {
+    await store.setAmount(habit, Math.max(0, Math.round(total)));
+  } catch (e) {
+    toast.show(messageOf(e), 'error');
+  }
+}
 
 onMounted(() => void store.load());
 // The day rolled over while the app sat in the background: rescore everything.
@@ -131,18 +151,39 @@ async function createHabit(input: HabitInput) {
       <section v-if="building.length" class="group" aria-labelledby="g-build">
         <h2 id="g-build" class="group__title"><span class="chip chip--build">{{ t('common.building') }}</span></h2>
         <HabitCard v-for="h in building" :key="h.id" :habit="h" :today="today"
-          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" />
+          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" @amount="openAmount" />
       </section>
       <section v-if="breaking.length" class="group" aria-labelledby="g-break">
         <h2 id="g-break" class="group__title"><span class="chip chip--break">{{ t('common.breaking') }}</span></h2>
         <HabitCard v-for="h in breaking" :key="h.id" :habit="h" :today="today"
-          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" />
+          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" @amount="openAmount" />
       </section>
     </template>
 
     <BottomSheet :open="creating" :title="t('today.newHabit')" @close="creating = false">
       <HabitForm :busy="form.busy.value" :errors="form.fieldErrors.value" @submit="createHabit" @cancel="creating = false" />
       <p v-if="form.formError.value" class="alert" role="alert">{{ form.formError.value }}</p>
+    </BottomSheet>
+
+    <BottomSheet :open="amountFor !== null" :title="amountFor?.name ?? ''" @close="amountFor = null">
+      <form v-if="amountFor?.target" class="stack" @submit.prevent="saveAmount(amountValue)">
+        <p class="muted">{{ t('today.amountGoal', { target: amountFor.target.amount, unit: amountFor.target.unit }) }}</p>
+        <FormField id="amount-total" :label="t('today.amountTotal', { unit: amountFor.target.unit })">
+          <input id="amount-total" v-model.number="amountValue" class="input" type="number" inputmode="numeric" min="0" step="1" />
+        </FormField>
+        <div class="row quick">
+          <button v-for="s in quickSteps(amountFor.target.amount)" :key="s" type="button" class="chip" @click="amountValue += s">+{{ s }}</button>
+          <button type="button" class="chip chip--build" @click="amountValue = Math.max(amountValue, amountFor.target.amount)">{{ t('today.amountFill') }}</button>
+        </div>
+        <div class="meter" role="img" :aria-label="t('habit.amountToday', { done: amountValue, target: amountFor.target.amount, unit: amountFor.target.unit })">
+          <span class="meter__fill" :style="{ width: Math.min(100, (amountValue / amountFor.target.amount) * 100) + '%' }" />
+        </div>
+        <div class="row">
+          <button v-if="amountFor.todayLog" type="button" class="btn btn--ghost" @click="saveAmount(0)">{{ t('today.amountClear') }}</button>
+          <span class="spacer" />
+          <button type="submit" class="btn btn--primary">{{ t('common.save') }}</button>
+        </div>
+      </form>
     </BottomSheet>
 
     <BottomSheet :open="slipFor !== null" :title="t('today.slipTitle')" @close="slipFor = null">
@@ -171,4 +212,6 @@ async function createHabit(input: HabitInput) {
 .group__title { font-size: var(--text-sm); }
 .empty { display: grid; justify-items: center; gap: var(--space-3); text-align: center; padding: var(--space-6) var(--space-4); }
 .empty__art { font-size: 48px; }
+.quick { flex-wrap: wrap; }
+.quick .chip { border: 0; cursor: pointer; padding: 6px var(--space-3); font-size: var(--text-sm); }
 </style>

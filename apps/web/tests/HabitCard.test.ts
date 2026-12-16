@@ -7,7 +7,7 @@ import { i18n } from '@/i18n';
 function habit(over: Partial<Habit> = {}): Habit {
   return {
     id: 1, name: 'Meditate', type: 'build', description: null, color: null, icon: null,
-    createdOn: '2026-06-01', reminderTime: null, schedule: { kind: 'daily', days: [0, 1, 2, 3, 4, 5, 6], perWeek: null }, archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
+    createdOn: '2026-06-01', reminderTime: null, schedule: { kind: 'daily', days: [0, 1, 2, 3, 4, 5, 6], perWeek: null }, target: null, archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
     stats: {
       currentStreak: 3, longestStreak: 5, weeklyCompletedDays: 2, weeklyMissedDays: 1,
       weeklyCompletionRate: 0.6667, weeklyWindowDays: 3, lastRelapseDate: null,
@@ -80,6 +80,21 @@ describe('HabitCard', () => {
     expect(w.classes()).toContain('is-off');
     // Still tappable: a check-in on a day off is recorded as an extra.
     expect(w.get('button').attributes('disabled')).toBeUndefined();
+  });
+
+  it("shows a measurable habit's progress and asks for an amount", async () => {
+    const water = habit({
+      name: 'Water', target: { amount: 2000, unit: 'ml' },
+      todayLog: { id: 1, habitId: 1, date: '2026-06-03', status: 'partial', note: null, amount: 1250 },
+    });
+    const w = mountCard(water);
+    expect(w.text()).toContain('1250 / 2000 ml today');
+    // Partial is not done: the button offers + and is not pressed.
+    expect(w.get('button').attributes('aria-pressed')).toBe('false');
+    expect(w.get('button').classes()).toContain('is-partial');
+    await w.get('button').trigger('click');
+    expect(w.emitted('amount')).toHaveLength(1);
+    expect(w.emitted('toggle')).toBeUndefined();
   });
 
   it('emits toggle and respects the disabled (offline) state', async () => {
