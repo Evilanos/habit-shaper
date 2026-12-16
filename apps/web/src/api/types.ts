@@ -14,6 +14,9 @@ export interface PublicUser {
   id: number;
   email: string;
   displayName: string | null;
+  /** IANA zone and language the device last reported; reminders use both. */
+  timezone: string;
+  locale: string;
   createdAt: string;
 }
 
@@ -52,6 +55,8 @@ export interface Habit {
   color: string | null;
   icon: string | null;
   createdOn: IsoDate;
+  /** Daily reminder, "HH:MM" local time, or null. */
+  reminderTime: string | null;
   archivedAt: string | null;
   createdAt: string;
   todayLog: HabitLog | null;
@@ -121,6 +126,7 @@ export interface HabitInput {
   description: string | null;
   color: string | null;
   icon: string | null;
+  reminderTime: string | null;
 }
 
 export type HabitPatch = Partial<Omit<HabitInput, 'type'>> & { archived?: boolean };

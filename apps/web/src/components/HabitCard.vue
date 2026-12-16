@@ -54,7 +54,12 @@ const actionLabel = computed(() => {
       <span class="habit__icon" aria-hidden="true">{{ habit.icon || (isBuild ? '🌱' : '✋') }}</span>
       <span class="habit__text">
         <span class="habit__name">{{ habit.name }}</span>
-        <span class="habit__status">{{ status }}</span>
+        <span class="habit__status">
+          {{ status }}
+          <span v-if="habit.reminderTime" class="habit__reminder" :title="t('habit.reminderAt', { time: habit.reminderTime })">
+            · <AppIcon name="bell" :size="11" /> {{ habit.reminderTime }}
+          </span>
+        </span>
         <span class="habit__weekly">
           <span class="meter" role="img" :aria-label="weekly">
             <span class="meter__fill" :style="{ width: `${stats.weeklyCompletionRate * 100}%` }" />
@@ -103,6 +108,8 @@ const actionLabel = computed(() => {
 .habit__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .habit__name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .habit__status { font-size: var(--text-xs); color: var(--text-muted); }
+.habit__reminder { white-space: nowrap; }
+.habit__reminder svg { vertical-align: -1px; }
 .habit__weekly { display: grid; grid-template-columns: minmax(48px, 90px) auto; align-items: center; gap: var(--space-2); margin-top: 2px; }
 .habit__weekly .meter { height: 6px; }
 .habit__weekly .meter__fill { background: var(--accent); }

@@ -7,7 +7,7 @@ import { i18n } from '@/i18n';
 function habit(over: Partial<Habit> = {}): Habit {
   return {
     id: 1, name: 'Meditate', type: 'build', description: null, color: null, icon: null,
-    createdOn: '2026-06-01', archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
+    createdOn: '2026-06-01', reminderTime: null, archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
     stats: {
       currentStreak: 3, longestStreak: 5, weeklyCompletedDays: 2, weeklyMissedDays: 1,
       weeklyCompletionRate: 0.6667, weeklyWindowDays: 3, lastRelapseDate: null,
@@ -54,6 +54,11 @@ describe('HabitCard', () => {
     expect(w.text()).toContain('2 dari 3 hari bersih');
     expect(w.text()).toContain('Terakhir kambuh kemarin');
     expect(w.get('button').attributes('aria-label')).toBe('Catat kambuh hari ini untuk Meditate');
+  });
+
+  it('shows the reminder time only when one is set', () => {
+    expect(mountCard(habit()).find('.habit__reminder').exists()).toBe(false);
+    expect(mountCard(habit({ reminderTime: '07:30' })).find('.habit__reminder').text()).toContain('07:30');
   });
 
   it('emits toggle and respects the disabled (offline) state', async () => {

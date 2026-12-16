@@ -14,6 +14,8 @@ type userDTO struct {
 	ID          int64     `json:"id"`
 	Email       string    `json:"email"`
 	DisplayName *string   `json:"displayName"`
+	Timezone    string    `json:"timezone"`
+	Locale      string    `json:"locale"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -32,17 +34,18 @@ type logDTO struct {
 }
 
 type habitDTO struct {
-	ID          int64            `json:"id"`
-	Name        string           `json:"name"`
-	Type        domain.HabitType `json:"type"`
-	Description *string          `json:"description"`
-	Color       *string          `json:"color"`
-	Icon        *string          `json:"icon"`
-	CreatedOn   domain.Date      `json:"createdOn"`
-	ArchivedAt  *time.Time       `json:"archivedAt"`
-	CreatedAt   time.Time        `json:"createdAt"`
-	TodayLog    *logDTO          `json:"todayLog"`
-	Stats       domain.Stats     `json:"stats"`
+	ID           int64            `json:"id"`
+	Name         string           `json:"name"`
+	Type         domain.HabitType `json:"type"`
+	Description  *string          `json:"description"`
+	Color        *string          `json:"color"`
+	Icon         *string          `json:"icon"`
+	CreatedOn    domain.Date      `json:"createdOn"`
+	ArchivedAt   *time.Time       `json:"archivedAt"`
+	CreatedAt    time.Time        `json:"createdAt"`
+	ReminderTime *string          `json:"reminderTime"`
+	TodayLog     *logDTO          `json:"todayLog"`
+	Stats        domain.Stats     `json:"stats"`
 }
 
 type goalDTO struct {
@@ -96,7 +99,7 @@ type insightsDTO struct {
 }
 
 func toUser(u domain.User) userDTO {
-	return userDTO{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, CreatedAt: u.CreatedAt}
+	return userDTO{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Timezone: u.Timezone, Locale: u.Locale, CreatedAt: u.CreatedAt}
 }
 
 func toAuth(a service.AuthResult) authDTO {
@@ -111,6 +114,7 @@ func toHabit(v service.HabitView) habitDTO {
 	d := habitDTO{
 		ID: v.ID, Name: v.Name, Type: v.Type, Description: v.Description, Color: v.Color, Icon: v.Icon,
 		CreatedOn: v.CreatedOn, ArchivedAt: v.ArchivedAt, CreatedAt: v.CreatedAt, Stats: v.Stats,
+		ReminderTime: v.ReminderTime,
 	}
 	if v.TodayLog != nil {
 		l := toLog(*v.TodayLog)

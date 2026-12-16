@@ -18,6 +18,13 @@ func (b *updateBuilder) set(column string, value any) {
 	b.sets = append(b.sets, column+" = $"+strconv.Itoa(len(b.args)))
 }
 
+// setCast is set with an explicit SQL cast, for text values bound to a typed
+// column (e.g. "07:30" into TIME).
+func (b *updateBuilder) setCast(column string, value any, sqlType string) {
+	b.args = append(b.args, value)
+	b.sets = append(b.sets, column+" = $"+strconv.Itoa(len(b.args))+"::"+sqlType)
+}
+
 func (b *updateBuilder) raw(expr string) { b.sets = append(b.sets, expr) }
 
 func (b *updateBuilder) empty() bool { return len(b.sets) == 0 }

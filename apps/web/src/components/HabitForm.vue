@@ -24,6 +24,7 @@ const form = reactive({
   description: props.habit?.description ?? '',
   color: props.habit?.color ?? COLORS[0]!,
   icon: props.habit?.icon ?? '',
+  reminderTime: props.habit?.reminderTime ?? '',
 });
 
 function onSubmit() {
@@ -33,6 +34,7 @@ function onSubmit() {
     description: form.description.trim() || null,
     color: form.color,
     icon: form.icon || null,
+    reminderTime: form.reminderTime || null,
   });
 }
 </script>
@@ -81,6 +83,12 @@ function onSubmit() {
       </div>
       <p v-if="errors.color" class="field__error">{{ errors.color }}</p>
     </div>
+
+    <FormField id="habit-reminder" :label="t('habitForm.reminder')" :hint="t('habitForm.reminderHint')"
+      :error="errors.reminderTime" v-slot="{ describedby, invalid }">
+      <input id="habit-reminder" v-model="form.reminderTime" class="input" type="time" step="60"
+        :aria-invalid="invalid" :aria-describedby="describedby" />
+    </FormField>
 
     <div class="row">
       <button type="button" class="btn" @click="emit('cancel')">{{ t('common.cancel') }}</button>

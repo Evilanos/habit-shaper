@@ -81,6 +81,13 @@ var indonesian = map[string]string{
 	"That habit does not exist":                                "Habit tersebut tidak ditemukan",
 	"That habit is archived":                                   "Habit tersebut diarsipkan",
 
+	// Reminders and devices
+	"Use a time such as 07:30":               "Gunakan jam seperti 07:30",
+	"Unknown timezone":                       "Zona waktu tidak dikenal",
+	"Unsupported language":                   "Bahasa tidak didukung",
+	"Not a valid push subscription":          "Langganan notifikasi tidak valid",
+	"Turn on reminders on this device first": "Aktifkan pengingat di perangkat ini dulu",
+
 	// Goals
 	"Unknown status": "Status tidak dikenal",
 	"Use a number of days between 1 and 3650":                             "Gunakan jumlah hari antara 1 sampai 3650",

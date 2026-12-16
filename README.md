@@ -57,6 +57,18 @@ are disabled until the connection comes back, and an offline strip says so.
 When a new version is deployed, the app asks before it reloads. It never
 reloads while someone is in the middle of a form.
 
+## Daily reminders
+
+Each habit can have a reminder time. Turn reminders on per device under
+Profile → Reminders, then use *Send a test* to check that notifications
+arrive. Reminders go out at the habit's local time, in the app's language.
+A build habit that is already checked that day is skipped.
+
+To get reminders on a phone, the app must be served over HTTPS and installed.
+On iPhone it must be added to the Home Screen, which needs iOS 16.4 or later.
+The design is described in
+[`docs/01-architecture.md`](docs/01-architecture.md#reminders-web-push).
+
 ## Languages
 
 The app is available in **Bahasa Indonesia** and **English**. It follows the
@@ -157,6 +169,9 @@ cover:
 | `JWT_SECRET` | `dev-only-secret-change-me` | Token signing key, ≥16 chars. **Change outside local use.** |
 | `JWT_TTL` | `168h` | Session length |
 | `SEED_DEMO_DATA` | `false` | Insert the demo account on boot (idempotent) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | *(empty)* | Web Push signing keys. Empty means a pair is generated on first boot and stored in the database |
+| `VAPID_SUBJECT` | `mailto:reminders@habitshaper.app` | Contact that push services see. Use a real address in production |
+| `REMINDERS_ENABLED` | `true` | Run the reminder scheduler in this API process |
 | `WEB_PORT` | `5180` | Host port for the app |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | API only. Needed only when the SPA is served from another origin |
 
@@ -218,7 +233,6 @@ it was not applied.
 
 The following are left out on purpose:
 
-- Push reminders, which need a push service and VAPID keys
 - Offline write queueing
 - Email verification and password reset
 - Refresh-token rotation

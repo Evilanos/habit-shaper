@@ -94,6 +94,19 @@ func optionalText(field string, s *string, max int, errs fieldErrors) *string {
 	return &v
 }
 
+// optionalClockTime accepts "HH:MM" (24-hour) or blank/nil for "no reminder".
+func optionalClockTime(s *string, errs fieldErrors) *string {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return nil
+	}
+	v := strings.TrimSpace(*s)
+	if !domain.ValidClockTime(v) {
+		errs.add("reminderTime", "Use a time such as 07:30")
+		return nil
+	}
+	return &v
+}
+
 func optionalColor(s *string, errs fieldErrors) *string {
 	if s == nil || *s == "" {
 		return nil

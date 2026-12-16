@@ -39,11 +39,16 @@ this document together.
 | PATCH | `/api/me` | `{displayName}` | `200 PublicUser` |
 | PUT | `/api/me/password` | `{currentPassword, newPassword}` | `200 AuthResponse`. Revokes every other session; this device gets the fresh token. |
 | POST | `/api/me/sessions/revoke` | — | `200 AuthResponse`. Signs out every other device. |
+| PUT | `/api/me/device` | `{timezone, locale}` | `200 PublicUser`. `timezone` must be an IANA zone; `locale` must be `id` or `en`. |
+| GET | `/api/push/public-key` | — | `200 {publicKey}`, the VAPID application server key |
+| POST | `/api/push/subscriptions` | `PushSubscription.toJSON()` | `204`. Upserts by endpoint; only `https:` endpoints are accepted. |
+| DELETE | `/api/push/subscriptions` | `{endpoint}` | `204` |
+| POST | `/api/push/test` | — | `200 {delivered}`, or `409` if the user has no subscribed device |
 | DELETE | `/api/me` | `{password}` | `204`. Cascades to every habit, log and goal. |
 | GET | `/api/habits?date&includeArchived` | — | `200 {habits: Habit[]}` |
-| POST | `/api/habits?date` | `{name, type, description?, color?, icon?}` | `201 Habit` |
+| POST | `/api/habits?date` | `{name, type, description?, color?, icon?, reminderTime?}` | `201 Habit` |
 | GET | `/api/habits/:id?date` | — | `200 Habit` |
-| PATCH | `/api/habits/:id?date` | `{name?, description?, color?, icon?, archived?}` | `200 Habit` |
+| PATCH | `/api/habits/:id?date` | `{name?, description?, color?, icon?, archived?, reminderTime?}` | `200 Habit`. `reminderTime` is `"HH:MM"` or `null`. |
 | DELETE | `/api/habits/:id` | — | `204`. Cascades to logs and goals. |
 | GET | `/api/habits/:id/logs?from&to` | — | `200 {logs: HabitLog[]}`. Range is at most 400 days. |
 | PUT | `/api/habits/:id/logs/:day?date` | `{note?}` (optional) | `200 {log, stats}`. Idempotent. |

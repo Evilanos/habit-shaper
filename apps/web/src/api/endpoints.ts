@@ -32,6 +32,8 @@ export const authApi = {
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     request<AuthResponse>('PUT', '/me/password', { body }),
   revokeSessions: () => request<AuthResponse>('POST', '/me/sessions/revoke'),
+  /** Tells the server this device's timezone and language, for reminders. */
+  updateDevice: (body: { timezone: string; locale: string }) => request<PublicUser>('PUT', '/me/device', { body }),
   deleteAccount: (password: string) => request<void>('DELETE', '/me', { body: { password } }),
 };
 
@@ -62,6 +64,13 @@ export const goalsApi = {
   update: (id: number, body: GoalPatch, date: IsoDate) =>
     request<Goal>('PATCH', `/goals/${id}`, { body, query: { date } }),
   remove: (id: number) => request<void>('DELETE', `/goals/${id}`),
+};
+
+export const pushApi = {
+  publicKey: () => request<{ publicKey: string }>('GET', '/push/public-key').then((r) => r.publicKey),
+  subscribe: (subscription: PushSubscriptionJSON) => request<void>('POST', '/push/subscriptions', { body: subscription }),
+  unsubscribe: (endpoint: string) => request<void>('DELETE', '/push/subscriptions', { body: { endpoint } }),
+  test: () => request<{ delivered: number }>('POST', '/push/test'),
 };
 
 export const insightsApi = {

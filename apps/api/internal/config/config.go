@@ -23,6 +23,18 @@ type Config struct {
 	// AllowedOrigins is only needed when the SPA is served from a different
 	// origin than the API (e.g. `vite dev` without its proxy). Empty disables CORS.
 	AllowedOrigins []string
+
+	// VAPID keys sign Web Push messages. When both are empty the API generates
+	// a pair on first boot and keeps it in the database, so subscriptions
+	// survive restarts without any configuration.
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	// VAPIDSubject identifies the sender to push services: "mailto:" or "https:".
+	VAPIDSubject string
+	// RemindersEnabled runs the reminder scheduler in this process. With
+	// several API replicas it is safe to leave on everywhere (deliveries are
+	// claimed atomically), but one is enough.
+	RemindersEnabled bool
 }
 
 const devSecret = "dev-only-secret-change-me"
@@ -62,6 +74,18 @@ func Load() (Config, error) {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, strings.TrimSpace(o))
 		}
 	}
+
+	cfg.VAPIDPublicKey = get("VAPID_PUBLIC_KEY", "")
+	cfg.VAPIDPrivateKey = get("VAPID_PRIVATE_KEY", "")
+	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
+		problems = append(problems, "VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together, or both left empty")
+	}
+	cfg.VAPIDSubject = get("VAPID_SUBJECT", "mailto:reminders@habitshaper.app")
+	if !strings.HasPrefix(cfg.VAPIDSubject, "mailto:") && !strings.HasPrefix(cfg.VAPIDSubject, "https://") {
+		problems = append(problems, "VAPID_SUBJECT must start with mailto: or https://")
+	}
+	reminders := strings.ToLower(get("REMINDERS_ENABLED", "true"))
+	cfg.RemindersEnabled = reminders == "true" || reminders == "1"
 
 	if len(cfg.JWTSecret) < 16 {
 		problems = append(problems, "JWT_SECRET must be at least 16 characters")

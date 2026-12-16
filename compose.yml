@@ -25,6 +25,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
       JWT_TTL: ${JWT_TTL:-168h}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      # Empty = generated on first boot and kept in the database.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:reminders@habitshaper.app}
+      REMINDERS_ENABLED: ${REMINDERS_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy
@@ -36,6 +41,8 @@ services:
       start_period: 10s
     # No published port: the API is reachable only through `web`, which is
     # what makes trusting X-Real-IP for rate limiting safe.
+    # `backend` is internal (no route out); `frontend` also gives the API the
+    # outbound access the scheduler needs to reach push services.
     networks: [backend, frontend]
 
   web:

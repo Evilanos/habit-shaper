@@ -84,6 +84,46 @@ binary is its own healthcheck: `api healthcheck`.
 | Privacy | Signing out deletes the `api-reads` cache, so on a shared phone the next person cannot read the previous user's data offline. |
 | Mobile UX | Bottom tab bar (a side rail on wide screens), bottom sheets built on `<dialog>`, `safe-area-inset` padding, 44 px+ touch targets, 16 px inputs (no iOS zoom), and `prefers-reduced-motion`. |
 
+## Reminders (Web Push)
+
+```
+scheduler (API, every minute) ──ClaimDue──▶ PostgreSQL
+        │ one notification per user, listing that user's due habits
+        ▼
+PushSender (VAPID-signed, aes128gcm) ──▶ push service (FCM / Apple / Mozilla) ──▶ device service worker
+```
+
+- **When a reminder is due.** Each habit may have a `reminder_time` in the
+  user's local wall-clock time. The device reports `users.timezone` and
+  `users.locale` on launch, so the server can tell when it is 07:00 in
+  Jakarta and word the notification in Indonesian.
+- **What gets sent.** A build habit already checked that day is not reminded.
+  A break habit is always reminded, as encouragement. Habits due in the same
+  tick are grouped into one notification per user.
+- **Exactly once.** `ClaimDue` is a single SQL statement whose
+  `INSERT INTO reminder_deliveries ... ON CONFLICT DO NOTHING RETURNING` is
+  the claim. Two ticks, or two API replicas, can never send the same reminder
+  for the same local day.
+- **Missed ticks.** A reminder up to 10 minutes late is still sent, which
+  covers restarts and deploys. Anything later is skipped as noise. The query
+  also looks at yesterday's local date, so a 23:58 reminder is not lost to a
+  tick at 00:03.
+- **Dead devices.** A 404/410 from the push service deletes that subscription.
+  Signing out unsubscribes the device as well, so on a shared phone the next
+  person does not receive the previous user's reminders.
+- **Keys.** The VAPID key pair comes from the environment, or is generated
+  once and stored in `app_settings`. Changing it would silently break every
+  existing subscription, so it must survive restarts.
+- **Testing.** The scheduler runs against a fake clock and a fake sender, the
+  SQL runs against real PostgreSQL (time zones, midnight, claim-once), and
+  the sender runs against a TLS fake push service. The tests check that the
+  payload is encrypted, the VAPID signature is present, and 410 is reported
+  as gone.
+- **Platform limits.** iOS delivers Web Push only to an app added to the Home
+  Screen (16.4+), and the Profile screen says so. Delivery itself depends on
+  the browser's push service and the phone's notification settings, which
+  the app cannot control.
+
 ## Security notes
 
 - Passwords use bcrypt at cost 12 and are capped at 72 bytes. The cap is
