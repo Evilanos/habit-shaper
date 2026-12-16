@@ -53,7 +53,9 @@ Then:
 
 Once it is installed, the app opens full-screen and its shell loads offline.
 The last-synced habits, goals and insights stay readable offline. Check-ins
-are disabled until the connection comes back, and an offline strip says so.
+still work offline. They are saved on the device, marked *not synced*, and
+sent as soon as the connection or the server is back. Creating or editing
+habits and goals needs a connection.
 When a new version is deployed, the app asks before it reloads. It never
 reloads while someone is in the middle of a form.
 
@@ -233,7 +235,6 @@ it was not applied.
 
 The following are left out on purpose:
 
-- Offline write queueing
 - Email verification and password reset
 - Refresh-token rotation
 - Horizontal scaling: the login rate limiter is in-memory and would need a

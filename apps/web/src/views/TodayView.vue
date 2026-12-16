@@ -42,7 +42,8 @@ async function saveAmount(total: number) {
   if (!habit) return;
   amountFor.value = null;
   try {
-    await store.setAmount(habit, Math.max(0, Math.round(total)));
+    const result = await store.setAmount(habit, Math.max(0, Math.round(total)));
+    if (result?.queued) toast.show(t('today.savedOffline'), 'info');
   } catch (e) {
     toast.show(messageOf(e), 'error');
   }
@@ -75,8 +76,10 @@ async function toggle(habit: Habit) {
 async function runToggle(habit: Habit, note?: string): Promise<boolean> {
   const wasMarked = habit.todayLog !== null;
   try {
-    await store.toggleToday(habit, note);
-    if (habit.type === 'build' && !wasMarked) {
+    const result = await store.toggleToday(habit, note);
+    if (result?.queued) {
+      toast.show(t('today.savedOffline'), 'info');
+    } else if (habit.type === 'build' && !wasMarked) {
       const current = store.habits.find((h) => h.id === habit.id);
       toast.show(t('today.doneToast', { name: habit.name, n: current?.stats.currentStreak ?? 1 }), 'success', {
         label: t('today.undo'),
@@ -151,12 +154,12 @@ async function createHabit(input: HabitInput) {
       <section v-if="building.length" class="group" aria-labelledby="g-build">
         <h2 id="g-build" class="group__title"><span class="chip chip--build">{{ t('common.building') }}</span></h2>
         <HabitCard v-for="h in building" :key="h.id" :habit="h" :today="today"
-          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" @amount="openAmount" />
+          :busy="store.pending.has(h.id)" :unsynced="store.unsynced.has(h.id)" @toggle="toggle" @amount="openAmount" />
       </section>
       <section v-if="breaking.length" class="group" aria-labelledby="g-break">
         <h2 id="g-break" class="group__title"><span class="chip chip--break">{{ t('common.breaking') }}</span></h2>
         <HabitCard v-for="h in breaking" :key="h.id" :habit="h" :today="today"
-          :busy="store.pending.has(h.id)" :disabled="!online" @toggle="toggle" @amount="openAmount" />
+          :busy="store.pending.has(h.id)" :unsynced="store.unsynced.has(h.id)" @toggle="toggle" @amount="openAmount" />
       </section>
     </template>
 

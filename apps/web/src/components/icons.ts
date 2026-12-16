@@ -2,7 +2,7 @@
 export type IconName =
   | 'today' | 'goals' | 'insights' | 'profile' | 'plus' | 'check' | 'flame' | 'shield'
   | 'close' | 'back' | 'edit' | 'archive' | 'restore' | 'trash' | 'download' | 'offline'
-  | 'trophy' | 'calendar' | 'logout' | 'more' | 'bell';
+  | 'trophy' | 'calendar' | 'logout' | 'more' | 'bell' | 'cloud';
 
 export const iconPaths: Record<IconName, string> = {
   today: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4',
@@ -25,5 +25,6 @@ export const iconPaths: Record<IconName, string> = {
   calendar: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  cloud: 'M7 18a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.5A3.75 3.75 0 0 1 17.5 18z',
   bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
 };

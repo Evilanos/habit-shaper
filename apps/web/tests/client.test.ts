@@ -36,6 +36,13 @@ describe('api client', () => {
     expect(handler).toHaveBeenCalledOnce();
   });
 
+  it('treats a gateway error as unreachable, like offline', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Bad Gateway</html>', { status: 502 })));
+    const err = await request<never>('GET', '/habits').catch((e: ApiError) => e);
+    expect(err.isOffline).toBe(true);
+    expect(err.code).toBe('UNREACHABLE');
+  });
+
   it('reports a network failure as offline', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     const err = await request<never>('GET', '/habits').catch((e: ApiError) => e);
