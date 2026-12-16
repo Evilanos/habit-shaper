@@ -81,6 +81,13 @@ var indonesian = map[string]string{
 	"That habit does not exist":                                "Habit tersebut tidak ditemukan",
 	"That habit is archived":                                   "Habit tersebut diarsipkan",
 
+	// Schedules
+	"Habits to break are tracked every day": "Habit yang dihentikan dicatat setiap hari",
+	"Pick days of the week":                 "Pilih hari dalam seminggu",
+	"Pick at least one day":                 "Pilih minimal satu hari",
+	"Choose 1 to 6 days a week":             "Pilih 1 sampai 6 hari seminggu",
+	"Unknown schedule":                      "Jadwal tidak dikenal",
+
 	// Reminders and devices
 	"Use a time such as 07:30":               "Gunakan jam seperti 07:30",
 	"Unknown timezone":                       "Zona waktu tidak dikenal",

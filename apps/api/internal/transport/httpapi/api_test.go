@@ -425,6 +425,56 @@ func TestSignOutEverywhere(t *testing.T) {
 	}
 }
 
+func TestHabitSchedules(t *testing.T) {
+	h := newHarness(t)
+	token := h.register("a@example.com")
+
+	// Monday–Friday. 2026-06-10 (the harness's today) is a Wednesday.
+	r := h.do("POST", "/api/habits?date="+today, token, map[string]any{
+		"name": "Gym", "type": "build", "schedule": map[string]any{"kind": "weekdays", "days": []int{0, 1, 2, 3, 4}},
+	})
+	if r.status != 201 {
+		t.Fatalf("create: %d %v", r.status, r.body)
+	}
+	sched := r.body["schedule"].(map[string]any)
+	stats := r.body["stats"].(map[string]any)
+	if sched["kind"] != "weekdays" || len(sched["days"].([]any)) != 5 || stats["scheduledToday"] != true || stats["streakUnit"] != "days" {
+		t.Fatalf("weekday habit: %v / %v", sched, stats)
+	}
+	path := "/api/habits/" + id(int64(r.body["id"].(float64))) + "?date=" + today
+
+	// Switch to 3 a week: the streak unit becomes weeks.
+	r = h.do("PATCH", path, token, map[string]any{"schedule": map[string]any{"kind": "weekly", "perWeek": 3}})
+	if r.status != 200 || r.body["stats"].(map[string]any)["streakUnit"] != "weeks" ||
+		r.body["schedule"].(map[string]any)["perWeek"].(float64) != 3 {
+		t.Fatalf("to weekly: %d %v", r.status, r.body)
+	}
+
+	// All seven days is stored as plain daily.
+	r = h.do("PATCH", path, token, map[string]any{"schedule": map[string]any{"kind": "weekdays", "days": []int{0, 1, 2, 3, 4, 5, 6}}})
+	if r.body["schedule"].(map[string]any)["kind"] != "daily" {
+		t.Fatalf("seven weekdays should normalise to daily: %v", r.body["schedule"])
+	}
+
+	for name, bad := range map[string]map[string]any{
+		"no days":      {"kind": "weekdays", "days": []int{}},
+		"day 7":        {"kind": "weekdays", "days": []int{7}},
+		"7 a week":     {"kind": "weekly", "perWeek": 7},
+		"unknown kind": {"kind": "fortnightly"},
+	} {
+		if r := h.do("PATCH", path, token, map[string]any{"schedule": bad}); r.status != 400 || r.field("schedule") == "" {
+			t.Errorf("%s accepted: %d %v", name, r.status, r.body)
+		}
+	}
+
+	r = h.do("POST", "/api/habits?date="+today, token, map[string]any{
+		"name": "Smoking", "type": "break", "schedule": map[string]any{"kind": "weekly", "perWeek": 3},
+	})
+	if r.status != 400 || r.field("schedule") == "" {
+		t.Fatalf("a break habit on a weekly schedule was accepted: %d %v", r.status, r.body)
+	}
+}
+
 type countingSender struct{ n int }
 
 func (c *countingSender) Send(context.Context, domain.PushSubscription, []byte) error {

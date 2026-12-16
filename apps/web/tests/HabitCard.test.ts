@@ -7,10 +7,11 @@ import { i18n } from '@/i18n';
 function habit(over: Partial<Habit> = {}): Habit {
   return {
     id: 1, name: 'Meditate', type: 'build', description: null, color: null, icon: null,
-    createdOn: '2026-06-01', reminderTime: null, archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
+    createdOn: '2026-06-01', reminderTime: null, schedule: { kind: 'daily', days: [0, 1, 2, 3, 4, 5, 6], perWeek: null }, archivedAt: null, createdAt: '2026-06-01T00:00:00Z', todayLog: null,
     stats: {
       currentStreak: 3, longestStreak: 5, weeklyCompletedDays: 2, weeklyMissedDays: 1,
       weeklyCompletionRate: 0.6667, weeklyWindowDays: 3, lastRelapseDate: null,
+      streakUnit: 'days', scheduledToday: true,
     },
     ...over,
   };
@@ -59,6 +60,26 @@ describe('HabitCard', () => {
   it('shows the reminder time only when one is set', () => {
     expect(mountCard(habit()).find('.habit__reminder').exists()).toBe(false);
     expect(mountCard(habit({ reminderTime: '07:30' })).find('.habit__reminder').text()).toContain('07:30');
+  });
+
+  it("words a weekly habit in weeks and this week's tally", () => {
+    const w = mountCard(habit({
+      schedule: { kind: 'weekly', days: [], perWeek: 3 },
+      stats: { ...habit().stats, streakUnit: 'weeks', currentStreak: 2, weeklyCompletedDays: 1, weeklyWindowDays: 3 },
+    }));
+    expect(w.text()).toContain('1 of 3 this week');
+    expect(w.find('.sr-only').text()).toBe('week streak');
+  });
+
+  it('shows a calm day off instead of a pending check-in', () => {
+    const w = mountCard(habit({
+      schedule: { kind: 'weekdays', days: [0, 1, 2, 3, 4], perWeek: null },
+      stats: { ...habit().stats, scheduledToday: false },
+    }));
+    expect(w.text()).toContain('Day off today');
+    expect(w.classes()).toContain('is-off');
+    // Still tappable: a check-in on a day off is recorded as an extra.
+    expect(w.get('button').attributes('disabled')).toBeUndefined();
   });
 
   it('emits toggle and respects the disabled (offline) state', async () => {

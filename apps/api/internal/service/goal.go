@@ -169,7 +169,7 @@ func (s *GoalService) Delete(ctx context.Context, userID, goalID int64) error {
 // is pure: reading goals never writes. An abandoned goal stays abandoned —
 // the user closed it deliberately — even if its target was reached.
 func presentGoal(g domain.Goal, logs []domain.HabitLog, today domain.Date) GoalView {
-	in := domain.StreakInput{Type: g.HabitType, Today: today, CreatedOn: g.HabitCreatedOn, Logs: logs}
+	in := domain.StreakInput{Type: g.HabitType, Today: today, CreatedOn: g.HabitCreatedOn, Logs: logs, Schedule: g.HabitSchedule}
 	progress := domain.ComputeGoalProgress(in, g.CreatedOn, g.TargetDays)
 	if g.Status == domain.GoalActive && progress.AchievedOn != nil {
 		g.Status = domain.GoalAchieved

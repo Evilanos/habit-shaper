@@ -177,6 +177,7 @@ func (r *habits) Create(_ context.Context, h domain.Habit) (domain.Habit, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h.ID, h.CreatedAt = s.id(), time.Now()
+	h.Schedule = h.Schedule.Normalized()
 	s.habits[h.ID] = h
 	return h, nil
 }
@@ -200,6 +201,9 @@ func (r *habits) Update(ctx context.Context, userID, habitID int64, p service.Ha
 	}
 	if p.ReminderTime.Set {
 		h.ReminderTime = p.ReminderTime.Value
+	}
+	if p.Schedule.Set {
+		h.Schedule = p.Schedule.Value.Normalized()
 	}
 	if p.Icon.Set {
 		h.Icon = p.Icon.Value
@@ -316,7 +320,7 @@ type goals Store
 
 func (r *goals) withHabit(g domain.Goal) domain.Goal {
 	h := r.habits[g.HabitID]
-	g.HabitName, g.HabitType, g.HabitCreatedOn = h.Name, h.Type, h.CreatedOn
+	g.HabitName, g.HabitType, g.HabitCreatedOn, g.HabitSchedule = h.Name, h.Type, h.CreatedOn, h.Schedule
 	return g
 }
 

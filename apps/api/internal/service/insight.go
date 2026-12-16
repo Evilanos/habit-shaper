@@ -24,7 +24,10 @@ type InsightDay struct {
 }
 
 type HabitInsight struct {
-	Habit         domain.Habit
+	Habit domain.Habit
+	// Unit is "days", or "weeks" for a weekly habit, whose TrackedDays and
+	// DoneDays then count weeks.
+	Unit          string
 	TrackedDays   int
 	DoneDays      int
 	Rate          float64
@@ -100,10 +103,24 @@ func (s *InsightService) Summary(ctx context.Context, userID int64, today domain
 			}
 		}
 
-		hi := HabitInsight{Habit: h}
+		hi := HabitInsight{Habit: h, Unit: h.Schedule.StreakUnit()}
+		stats := domain.ComputeStats(h.StreakInput(today, hl))
+		hi.CurrentStreak, hi.LongestStreak = stats.CurrentStreak, stats.LongestStreak
+
+		if hi.Unit == "weeks" {
+			// A weekly habit has no "day" to be on track for; it is scored per
+			// week and kept out of the daily series and the day-based totals.
+			hi.TrackedDays, hi.DoneDays = weeksMet(h, logged, from, today)
+			hi.Rate = ratio(hi.DoneDays, hi.TrackedDays)
+			out.Habits = append(out.Habits, hi)
+			continue
+		}
+
 		for i := range out.Days {
 			day := &out.Days[i]
-			if day.Date < h.CreatedOn {
+			// Days before the habit existed, and a weekday habit's days off,
+			// are not days it could have been on track for.
+			if day.Date < h.CreatedOn || (h.Type == domain.HabitBuild && !h.Schedule.ScheduledOn(day.Date)) {
 				continue
 			}
 			day.Tracked++
@@ -114,8 +131,7 @@ func (s *InsightService) Summary(ctx context.Context, userID int64, today domain
 			}
 		}
 		hi.Rate = ratio(hi.DoneDays, hi.TrackedDays)
-		stats := domain.ComputeStats(domain.StreakInput{Type: h.Type, Today: today, CreatedOn: h.CreatedOn, Logs: hl})
-		hi.CurrentStreak, hi.LongestStreak = stats.CurrentStreak, stats.LongestStreak
+		// "Best run" compares days with days; a 4-week run is not a 4-day one.
 		if hi.LongestStreak > out.BestStreak {
 			out.BestStreak, out.BestStreakFor = hi.LongestStreak, h.Name
 		}
@@ -136,6 +152,31 @@ func (s *InsightService) Summary(ctx context.Context, userID int64, today domain
 	out.TotalDone = done
 	out.OverallRate = ratio(done, tracked)
 	return out, nil
+}
+
+// weeksMet counts the weeks of [from, today] a weekly habit was tracked in and
+// how many met the target. The current week counts only once met: an
+// unfinished week is not a failed one.
+func weeksMet(h domain.Habit, logged map[domain.Date]struct{}, from, today domain.Date) (tracked, met int) {
+	target := max(1, h.Schedule.PerWeek)
+	start := domain.WeekStart(max(from, h.CreatedOn))
+	thisWeek := domain.WeekStart(today)
+	for w := start; w <= thisWeek; w = w.AddDays(7) {
+		n := 0
+		for d := w; d < w.AddDays(7) && d <= today; d++ {
+			if _, ok := logged[d]; ok {
+				n++
+			}
+		}
+		if w == thisWeek && n < target {
+			continue
+		}
+		tracked++
+		if n >= target {
+			met++
+		}
+	}
+	return tracked, met
 }
 
 func ratio(n, d int) float64 {

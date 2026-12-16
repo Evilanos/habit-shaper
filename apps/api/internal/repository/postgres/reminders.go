@@ -52,7 +52,8 @@ func (r *ReminderRepo) Subscriptions(ctx context.Context, userID int64) ([]domai
 // user's local "today" and "yesterday" — yesterday so that 23:58 is still
 // caught by a tick at 00:03 — and keeps those within the grace window before
 // `now`. Build habits already checked that day are skipped; break habits are
-// always reminded, as encouragement. Only users with a device subscribed are
+// always reminded, as encouragement. Schedules are honoured: no reminder on a
+// weekday habit's day off, nor once a weekly target is met. Only users with a device subscribed are
 // considered, so nothing is claimed that could never be delivered.
 //
 // The INSERT ... ON CONFLICT DO NOTHING RETURNING is the claim: two ticks
@@ -60,6 +61,7 @@ func (r *ReminderRepo) Subscriptions(ctx context.Context, userID int64) ([]domai
 const claimDueSQL = `
 WITH candidates AS (
     SELECT h.id AS habit_id, h.user_id, h.name, h.type, u.locale,
+           h.schedule_kind, h.schedule_days, h.schedule_per_week,
            (local.now_at::date - d.back) AS local_date,
            (local.now_at::date - d.back) + h.reminder_time AS remind_at,
            local.now_at
@@ -77,6 +79,15 @@ due AS (
       AND c.remind_at > c.now_at - make_interval(secs => $2)
       AND NOT (c.type = 'build' AND EXISTS (
           SELECT 1 FROM habit_logs l WHERE l.habit_id = c.habit_id AND l.log_date = c.local_date))
+      -- A weekday habit's day off (bit 0 = Monday, isodow 1 = Monday).
+      AND (c.schedule_kind <> 'weekdays'
+           OR (c.schedule_days & (1 << (extract(isodow FROM c.local_date)::int - 1))) <> 0)
+      -- A weekly habit whose target was already met earlier this week.
+      AND (c.schedule_kind <> 'weekly' OR (
+          SELECT count(*) FROM habit_logs l
+          WHERE l.habit_id = c.habit_id
+            AND l.log_date >= date_trunc('week', c.local_date)::date
+            AND l.log_date < c.local_date) < c.schedule_per_week)
 ),
 claimed AS (
     INSERT INTO reminder_deliveries (habit_id, local_date)

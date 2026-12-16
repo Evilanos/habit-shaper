@@ -7,7 +7,8 @@ import AppIcon from './AppIcon.vue';
 
 const props = defineProps<{ goal: Goal; today: string; disabled: boolean }>();
 const emit = defineEmits<{ edit: [goal: Goal]; abandon: [goal: Goal]; reopen: [goal: Goal]; remove: [goal: Goal] }>();
-const { t, days, date } = useFormat();
+const { t, days, units, date } = useFormat();
+const unit = computed(() => props.goal.streakUnit);
 
 const percent = computed(() => Math.round((props.goal.progressRate ?? 0) * 100));
 const remaining = computed(() =>
@@ -40,14 +41,14 @@ const deadline = computed(() => {
       </div>
       <p v-if="goal.achievedOn" class="small">
         <AppIcon name="trophy" :size="14" /> {{ t('goals.reachedOn', { date: date(goal.achievedOn, today) }) }}
-        <span class="muted"> · {{ t('goals.currentStreakShort', { days: days(goal.progressDays) }) }}</span>
+        <span class="muted"> · {{ t('goals.currentStreakShort', { days: units(goal.progressDays, unit) }) }}</span>
       </p>
       <p v-else class="small">
-        {{ t('goals.progress', { done: goal.progressDays, target: goal.targetDays }) }}
-        <span v-if="goal.status === 'active' && remaining" class="muted"> · {{ t('goals.toGo', { days: days(remaining) }) }}</span>
+        {{ goal.progressDays }} / {{ units(goal.targetDays, unit) }}
+        <span v-if="goal.status === 'active' && remaining" class="muted"> · {{ t('goals.toGo', { days: units(remaining, unit) }) }}</span>
       </p>
     </template>
-    <p v-else class="small">{{ t('goals.currentStreak', { days: days(goal.progressDays) }) }}</p>
+    <p v-else class="small">{{ t('goals.currentStreak', { days: units(goal.progressDays, unit) }) }}</p>
 
     <p v-if="deadline && goal.status === 'active'" class="small" :class="deadline.late ? 'late' : 'muted'">
       <AppIcon name="calendar" :size="14" /> {{ deadline.text }}

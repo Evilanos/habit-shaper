@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
+import { computed, reactive } from 'vue';
 import type { Goal, GoalInput, Habit } from '@/api/types';
 import { useI18n } from 'vue-i18n';
 import FormField from './FormField.vue';
@@ -7,6 +7,12 @@ import FormField from './FormField.vue';
 const props = defineProps<{ goal?: Goal; habits: Habit[]; busy: boolean; errors: Record<string, string> }>();
 const emit = defineEmits<{ submit: [input: GoalInput]; cancel: [] }>();
 const { t } = useI18n();
+
+/** Targets are counted in the habit's streak unit: weeks for a weekly habit. */
+const unit = computed(() =>
+  props.goal?.streakUnit ?? props.habits.find((h) => h.id === Number(form.habitId))?.stats.streakUnit ?? 'days',
+);
+const presets = computed(() => (unit.value === 'weeks' ? [2, 4, 8, 12] : PRESETS));
 
 const form = reactive({
   habitId: props.goal?.habitId ?? props.habits[0]?.id ?? 0,
@@ -46,12 +52,12 @@ function onSubmit() {
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
 
-    <FormField id="goal-days" :label="t('goalForm.target')" :error="errors.targetDays" v-slot="{ describedby, invalid }">
+    <FormField id="goal-days" :label="unit === 'weeks' ? t('goalForm.targetWeeks') : t('goalForm.target')" :error="errors.targetDays" v-slot="{ describedby, invalid }">
       <input id="goal-days" v-model="form.targetDays" class="input" type="number" inputmode="numeric" min="1" max="3650"
         :aria-invalid="invalid" :aria-describedby="describedby" />
     </FormField>
     <div class="presets" role="group" :aria-label="t('goalForm.presets')">
-      <button v-for="p in PRESETS" :key="p" type="button" class="chip" @click="form.targetDays = String(p)">{{ t('common.days', { n: p }, p) }}</button>
+      <button v-for="p in presets" :key="p" type="button" class="chip" @click="form.targetDays = String(p)">{{ t(unit === 'weeks' ? 'common.weeks' : 'common.days', { n: p }, p) }}</button>
     </div>
 
     <FormField id="goal-date" :label="t('goalForm.deadline')" :error="errors.targetDate" v-slot="{ describedby, invalid }">

@@ -18,7 +18,8 @@ func NewGoalRepo(db *pgxpool.Pool) *GoalRepo { return &GoalRepo{db: db} }
 // The habit is joined on both id and owner, so a goal can never surface a
 // habit belonging to someone else even if a row were somehow mislinked.
 const goalSelect = `SELECT g.id, g.user_id, g.habit_id, g.title, g.description, g.target_days,
-	g.target_date, g.status, g.created_at, g.created_on, h.name, h.type, h.created_on
+	g.target_date, g.status, g.created_at, g.created_on, h.name, h.type, h.created_on,
+	h.schedule_kind, h.schedule_days, h.schedule_per_week
 	FROM goals g JOIN habits h ON h.id = g.habit_id AND h.user_id = g.user_id`
 
 func scanGoal(row rowScanner) (domain.Goal, error) {
@@ -27,9 +28,12 @@ func scanGoal(row rowScanner) (domain.Goal, error) {
 		targetDate *time.Time
 		goalOn     time.Time
 		habitOn    time.Time
+		sc         scheduleColumns
 	)
 	err := row.Scan(&g.ID, &g.UserID, &g.HabitID, &g.Title, &g.Description, &g.TargetDays,
-		&targetDate, &g.Status, &g.CreatedAt, &goalOn, &g.HabitName, &g.HabitType, &habitOn)
+		&targetDate, &g.Status, &g.CreatedAt, &goalOn, &g.HabitName, &g.HabitType, &habitOn,
+		&sc.kind, &sc.days, &sc.perWeek)
+	g.HabitSchedule = sc.schedule()
 	g.TargetDate = toDatePtr(targetDate)
 	g.CreatedOn = domain.DateOf(goalOn)
 	g.HabitCreatedOn = domain.DateOf(habitOn)

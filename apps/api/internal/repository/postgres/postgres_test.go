@@ -338,6 +338,96 @@ func TestClaimDueReminders(t *testing.T) {
 	}
 }
 
+func TestHabitScheduleRoundTripAndConstraints(t *testing.T) {
+	r := newRepos()
+	u := user(t, r)
+	monWedFri := domain.Schedule{Kind: domain.ScheduleWeekdays, Days: 0b0010101}
+
+	h, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Gym", Type: domain.HabitBuild,
+		CreatedOn: domain.MustParseDate("2026-06-01"), Schedule: monWedFri})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Schedule != monWedFri {
+		t.Fatalf("weekdays round trip: %+v", h.Schedule)
+	}
+
+	weekly := domain.Schedule{Kind: domain.ScheduleWeekly, PerWeek: 3}
+	h, err = r.habits.Update(ctx, u.ID, h.ID, service.HabitPatch{Schedule: domain.Some(weekly)})
+	if err != nil || h.Schedule != weekly {
+		t.Fatalf("weekly via update: %+v %v", h.Schedule, err)
+	}
+	daily, _ := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Read", Type: domain.HabitBuild,
+		CreatedOn: domain.MustParseDate("2026-06-01")})
+	if daily.Schedule.Kind != domain.ScheduleDaily {
+		t.Fatalf("the default must be daily: %+v", daily.Schedule)
+	}
+
+	// The schema refuses what the service would never send.
+	if _, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Smoke", Type: domain.HabitBreak,
+		CreatedOn: domain.MustParseDate("2026-06-01"), Schedule: weekly}); err == nil {
+		t.Fatalf("a weekly break habit reached the database")
+	}
+	if _, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: "Odd", Type: domain.HabitBuild,
+		CreatedOn: domain.MustParseDate("2026-06-01"), Schedule: domain.Schedule{Kind: domain.ScheduleWeekly, PerWeek: 9}}); err == nil {
+		t.Fatalf("9 days a week reached the database")
+	}
+
+	// Goals see the habit's schedule through the join.
+	id, _ := r.goals.Create(ctx, domain.Goal{UserID: u.ID, HabitID: h.ID, Title: "g", Status: domain.GoalActive,
+		CreatedOn: domain.MustParseDate("2026-06-01")})
+	if g, _ := r.goals.Get(ctx, u.ID, id); g.HabitSchedule != weekly {
+		t.Fatalf("goal lost the habit's schedule: %+v", g.HabitSchedule)
+	}
+}
+
+func TestRemindersHonourSchedules(t *testing.T) {
+	r := newRepos()
+	reminders := postgres.NewReminderRepo(pool)
+	u := user(t, r)
+	if _, err := r.users.UpdateDevice(ctx, u.ID, "UTC", "en"); err != nil {
+		t.Fatal(err)
+	}
+	_ = reminders.SaveSubscription(ctx, domain.PushSubscription{UserID: u.ID, Endpoint: "https://push.example/" + t.Name(), P256dh: "k", Auth: "a"})
+	at := "09:00"
+	mk := func(name string, s domain.Schedule) domain.Habit {
+		h, err := r.habits.Create(ctx, domain.Habit{UserID: u.ID, Name: name, Type: domain.HabitBuild,
+			CreatedOn: domain.MustParseDate("2026-12-01"), ReminderTime: &at, Schedule: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	weekdaysOnly := mk("Work out", domain.Schedule{Kind: domain.ScheduleWeekdays, Days: 0b0011111})
+	twice := mk("Swim", domain.Schedule{Kind: domain.ScheduleWeekly, PerWeek: 2})
+	for _, day := range []string{"2026-12-07", "2026-12-08"} { // Mon, Tue: weekly target met
+		_, _ = r.logs.Upsert(ctx, u.ID, domain.HabitLog{HabitID: twice.ID, Date: domain.MustParseDate(day), Status: domain.LogCompleted})
+	}
+
+	ids := func(due []domain.DueReminder) map[int64]bool {
+		out := map[int64]bool{}
+		for _, d := range due {
+			out[d.HabitID] = true
+		}
+		return out
+	}
+
+	// Saturday 12th: the weekday habit is off; the weekly one is already met.
+	sat, err := reminders.ClaimDue(ctx, time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC), 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(sat); got[weekdaysOnly.ID] || got[twice.ID] {
+		t.Fatalf("Saturday: %+v", sat)
+	}
+
+	// Monday 14th: a new week; both are due.
+	mon, _ := reminders.ClaimDue(ctx, time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC), 10*time.Minute)
+	if got := ids(mon); !got[weekdaysOnly.ID] || !got[twice.ID] {
+		t.Fatalf("Monday: %+v", mon)
+	}
+}
+
 func TestVAPIDSettingIsCreatedOnce(t *testing.T) {
 	calls := 0
 	gen := func() (string, error) { calls++; return "value-" + strconv.Itoa(calls), nil }

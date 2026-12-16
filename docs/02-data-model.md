@@ -51,6 +51,34 @@ If `created_on` is later than the day being scored, the window falls back to
 weeklyWindowDays`. For break habits "completed" means clean. The rate is
 rounded to 4 decimals.
 
+**Schedules** (build habits only; `internal/domain/streak_schedule.go`).
+Break habits are always daily, and the database enforces it.
+
+| Schedule | Streak counts | Weekly figures | Part of today's plan |
+|---|---|---|---|
+| `daily` | consecutive days (rules above) | trailing 7-day window | always |
+| `weekdays`, e.g. Mon–Fri | consecutive **scheduled** days | scheduled days in the trailing window | only on scheduled days |
+| `weekly`, N per week | consecutive Monday–Sunday **weeks** with ≥ N days | this week: `min(done, N)` of N | until this week's N are met, or if checked today |
+
+- **Weekdays.** A day off neither extends nor breaks the streak. Thursday,
+  Friday, weekend, Monday is a 3-day streak. A log on a day off is an
+  *extra*: it is kept, but it does not count and does not bridge a missed
+  scheduled day. Today, when scheduled but unchecked, is unfinished rather
+  than missed, as with daily habits.
+- **Weekly.** The current week is unfinished until Sunday ends. If it has
+  met the target it counts; if not, it does not break the earlier run. The
+  week the habit was created in counts only if met. A habit started on a
+  Saturday is not held to three days that week.
+- **One rule everywhere.** `streakUnit` (`days` or `weeks`) tells clients how
+  to word every streak, and goal targets are counted in the same unit.
+  Goal achievement calls the same `ComputeStats` for each day rather than a
+  second implementation, so a goal can never disagree with the dashboard.
+- **Changing a schedule is allowed.** Unlike a habit's type, a log still
+  means "done"; only how the days are grouped changes.
+- **Reminders** follow the schedule. No reminder fires on a day off, nor once
+  a weekly target is met. **Insights** count only scheduled days. Weekly
+  habits are scored per week and kept out of the daily chart.
+
 **Goals.** Everything about a goal's progress is derived from the habit's
 logs (`internal/domain/goal_progress.go`). Nothing about it is stored, and
 reading goals never writes.

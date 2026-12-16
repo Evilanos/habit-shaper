@@ -19,8 +19,10 @@ export const useHabitsStore = defineStore('habits', () => {
 
   const active = computed(() => habits.value.filter((h) => h.archivedAt === null));
   const archived = computed(() => habits.value.filter((h) => h.archivedAt !== null));
+  /** Habits that are part of today's plan: not on a day off, not a weekly target already met. */
+  const dueToday = computed(() => active.value.filter((h) => h.stats.scheduledToday));
   const doneToday = computed(
-    () => active.value.filter((h) => (h.type === 'build' ? h.todayLog !== null : h.todayLog === null)).length,
+    () => dueToday.value.filter((h) => (h.type === 'build' ? h.todayLog !== null : h.todayLog === null)).length,
   );
 
   async function load(force = false) {
@@ -105,5 +107,5 @@ export const useHabitsStore = defineStore('habits', () => {
     loadedFor.value = null;
   }
 
-  return { habits, active, archived, doneToday, loading, error, pending, load, create, update, remove, toggleToday, replace, reset };
+  return { habits, active, archived, dueToday, doneToday, loading, error, pending, load, create, update, remove, toggleToday, replace, reset };
 });

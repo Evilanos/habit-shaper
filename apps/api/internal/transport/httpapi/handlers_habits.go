@@ -8,22 +8,24 @@ import (
 )
 
 type createHabitRequest struct {
-	Name         string           `json:"name"`
-	Type         domain.HabitType `json:"type"`
-	Description  *string          `json:"description"`
-	Color        *string          `json:"color"`
-	Icon         *string          `json:"icon"`
-	ReminderTime *string          `json:"reminderTime"`
+	Name         string                 `json:"name"`
+	Type         domain.HabitType       `json:"type"`
+	Description  *string                `json:"description"`
+	Color        *string                `json:"color"`
+	Icon         *string                `json:"icon"`
+	ReminderTime *string                `json:"reminderTime"`
+	Schedule     *service.ScheduleInput `json:"schedule"`
 }
 
 type updateHabitRequest struct {
-	Name         domain.Optional[string]  `json:"name"`
-	Description  domain.Optional[*string] `json:"description"`
-	Color        domain.Optional[*string] `json:"color"`
-	Icon         domain.Optional[*string] `json:"icon"`
-	Archived     domain.Optional[bool]    `json:"archived"`
-	ReminderTime domain.Optional[*string] `json:"reminderTime"`
-	Type         domain.Optional[string]  `json:"type"`
+	Name         domain.Optional[string]                 `json:"name"`
+	Description  domain.Optional[*string]                `json:"description"`
+	Color        domain.Optional[*string]                `json:"color"`
+	Icon         domain.Optional[*string]                `json:"icon"`
+	Archived     domain.Optional[bool]                   `json:"archived"`
+	ReminderTime domain.Optional[*string]                `json:"reminderTime"`
+	Schedule     domain.Optional[*service.ScheduleInput] `json:"schedule"`
+	Type         domain.Optional[string]                 `json:"type"`
 }
 
 type markRequest struct {
